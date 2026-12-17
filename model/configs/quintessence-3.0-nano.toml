@@ -1,0 +1,19 @@
+# Quintessence 3.0 Nano. The smallest member of the family.
+name = "Quintessence 3.0 Nano"
+
+[model]
+width = 16
+temperature = 0.25
+seed = 1
+
+[data]
+# The canonical horizon (1 to 100) is held out. The model never sees a one- or two-digit quantity.
+start = 101
+stop = 999
+
+[training]
+steps = 30000
+learning_rate = 0.1
+floor = 0.05            # fraction of the learning rate kept at the end of the schedule
+
+# Not yet supported by train.py: loops, experts, thinking_tokens, distill_from

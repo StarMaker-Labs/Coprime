@@ -1,0 +1,43 @@
+name: conformance
+on:
+  pull_request:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+concurrency:
+  group: conformance-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  conformance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: dependencies
+        run: |
+          if [ -f requirements.txt ]; then
+            timeout 600 pip install -r requirements.txt || echo "::warning title=dependencies::requirements.txt failed to install"
+          fi
+      - name: conformance
+        run: python3 .github/conformance/check.py
+  # The repository's own tests: shown on every pull request, never required
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: dependencies
+        run: |
+          timeout 300 pip install pytest || echo "::warning title=dependencies::pytest failed to install"
+          if [ -f requirements.txt ]; then
+            timeout 600 pip install -r requirements.txt || echo "::warning title=dependencies::requirements.txt failed to install"
+          fi
+      - name: tests
+        run: python3 .github/conformance/tests.py

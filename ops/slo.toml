@@ -1,0 +1,28 @@
+# Service level objectives. Owner: Mark Jansen, Planetary Infrastructure.
+# Incidents to date: none. This should not be read as evidence of reliability.
+
+[capacity]
+observed_peak_quantities = 100
+design_peak_quantities = 1_000_000_000
+regions = 1                      # target: 3
+
+[slo.correctness]
+objective = 1.0                  # there is no error budget for being wrong
+window_days = 30
+
+[slo.latency]
+objective = 0.999
+threshold_ms = 50                # per answer, measured at the end of the align stage
+window_days = 30
+
+[slo.availability]
+objective = 0.99999
+window_days = 30
+blocked_on = "there is no service"
+
+# Every provider gets a block like this before it is enabled.
+[provider.local]
+owner = "mark"
+timeout_ms = 50
+error_budget = 0.0
+fallback = "none; local is the fallback"

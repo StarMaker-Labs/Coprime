@@ -1,0 +1,19 @@
+# The orchestration graph. Stages run top to bottom; each one is a module in coprime/stages/.
+# Adding a stage is one [[stage]] block. Keys other than `use` are passed to the stage as config.
+
+[pipeline]
+name = "omni"
+
+[[stage]]
+use = "perceive"
+
+[[stage]]
+use = "reason"
+providers = ["local"]     # tried in order by the omni router
+agents = ["solver"]
+quorum = 1
+depth = 1                 # recursion depth; needs the test_time_compute flag
+
+[[stage]]
+use = "align"
+principles = ["responsive", "legible", "bounded"]

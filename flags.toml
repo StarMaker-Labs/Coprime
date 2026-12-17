@@ -1,0 +1,7 @@
+# Feature flags. New capabilities ship behind a flag, for safety.
+# Read through coprime.flags.enabled("<name>").
+
+omni_router = true          # route inference through OmniRouter instead of calling a provider directly
+swarm = true                # let more than one agent deliberate
+test_time_compute = false   # honour `depth` > 1 in the reason stage
+kill_switch = false         # owner: Safety. Halts every answer. Do not enable casually.

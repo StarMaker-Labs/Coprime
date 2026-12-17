@@ -1,0 +1,42 @@
+# The plan. If it isn't here, it isn't planned. Owner: Program Alignment.
+# confidence: green | amber | red
+
+[[workstream]]
+id = "WS-1"
+name = "Quintessence 3.0"
+lead = "Ines"
+goal = "Meet the release bar on every split"
+confidence = "amber"
+depends_on = []
+
+[[workstream]]
+id = "WS-2"
+name = "Omni layer"
+lead = "Rory"
+goal = "More than one provider"
+confidence = "green"
+depends_on = ["WS-3"]
+
+[[workstream]]
+id = "WS-3"
+name = "Assurance"
+lead = "Amanda"
+goal = "Every boundary modelled"
+confidence = "red"
+depends_on = ["WS-2"]
+
+[[workstream]]
+id = "WS-4"
+name = "Launch"
+lead = "Lauren"
+goal = "The moment"
+confidence = "green"
+depends_on = ["WS-1", "WS-2", "WS-3"]
+
+[[workstream]]
+id = "WS-5"
+name = "Simplification"
+lead = "Konrad"
+goal = "Awaiting a goal statement from the lead"
+confidence = "amber"
+depends_on = []
