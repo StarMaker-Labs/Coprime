@@ -8,3 +8,4 @@ kill_switch = false         # owner: Safety. Halts every answer. Do not enable c
 minicpm_omni = true         # MiniCPM-o 5.5 as an omni provider (vision/audio/video/speech). Falls through to `local` when unavailable.
 omni_firecrawl = true       # Firecrawl as a web knowledge provider. Unavailable without a key; falls through to `local` on any failure.
 agnes_moe = true            # Agnes-3.1-Pro (147B MoE, 1M context) as an omni provider. Unavailable without an endpoint; falls through to `local` on any failure.
+agnes_flash = true         # Agnes-3.1-Flash (42B sparse MoE VLM, 4.4B active) as the cheap multimodal tier. Unavailable without an endpoint; falls through to `local` on any failure.
