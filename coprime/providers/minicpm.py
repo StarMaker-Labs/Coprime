@@ -37,31 +37,32 @@ def _endpoint() -> str | None:
     return None
 
 
-def _modality(observation: Observation) -> str:
-    """Resolve the modality tag we send upstream.
-
-    Anything outside `OMNI_MODALITIES` rides as text. That is a real downgrade and
-    it is a controlled variable (see #9), so it emits
-    `provider.minicpm.modality_downgrade` with the tag it came from.
-    """
-    declared = None
-    for attr in ("modality", "kind", "type"):
-        value = getattr(observation, attr, None)
-        if isinstance(value, str) and value:
-            declared = value.lower()
-            if declared in OMNI_MODALITIES:
-                return declared
-    telemetry.event(
-        "provider.minicpm.modality_downgrade",
-        **{"from": declared or "unknown"},
-        to="text",
-    )
-    return "text"
-
-
 @PROVIDERS.register("minicpm-o")
 class MiniCPMProvider(Provider):
     name = "minicpm-o"
+
+    def _modality(self, observation: Observation) -> str:
+        """Resolve the modality tag we send upstream.
+
+        Anything outside `OMNI_MODALITIES` is sent as text, and every such send
+        emits `provider.minicpm.modality_downgrade` with the tag it came from.
+        The count is a controlled variable (see #9): it is the difference
+        between "the model disagreed" and "the model was never told what it was
+        looking at".
+        """
+        declared = None
+        for attr in ("modality", "kind", "type"):
+            value = getattr(observation, attr, None)
+            if isinstance(value, str) and value:
+                declared = value.lower()
+                if declared in OMNI_MODALITIES:
+                    return declared
+        telemetry.event(
+            "provider.minicpm.modality_downgrade",
+            **{"from": declared or "unknown"},
+            to="text",
+        )
+        return "text"
 
     def available(self) -> bool:
         if not enabled(FLAG):
@@ -74,7 +75,7 @@ class MiniCPMProvider(Provider):
             raise MiniCPMUnavailable("no MiniCPM-o endpoint or weights configured")
 
         request = {
-            "modality": _modality(observation),
+            "modality": self._modality(observation),
             "full_duplex": True,
             "tools": True,
             "observation": observation.value,

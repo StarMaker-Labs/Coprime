@@ -40,8 +40,11 @@ Neither set? `available()` returns `False` and the provider is skipped entirely.
 minicpm_omni = true
 ```
 
-Defaults to on. Set it to `false` to take MiniCPM-o out of rotation without
-removing the module.
+Defaults to on. "Defaults on" here does not mean on is the safer side of the
+switch; it means the endpoint is usually absent and the router will notice, so the
+provider is only in rotation when something explicitly points at it via
+`COPRIME_MINICPM_URL` or `COPRIME_MINICPM_WEIGHTS`. Set it to `false` to take
+MiniCPM-o out of rotation without removing the module.
 
 ## Modalities
 
@@ -54,9 +57,18 @@ removing the module.
 | speech | `speech` | `speech` | — |
 | anything else (e.g. the default `integer`) | `integer` | `text` | `provider.minicpm.modality_downgrade` |
 
-Anything the router does not recognise rides as text. That is a real downgrade and
-it is not silent: every one emits `provider.minicpm.modality_downgrade` with
-`from=<tag>` and `to="text"`.
+Anything the router does not recognise is sent as text, and every such send emits
+`provider.minicpm.modality_downgrade` with `from=<tag>` and `to="text"`.
+
+**Why the event is called `downgrade`.** *De-* + *gradus*: a step down. Barlow's
+review (Helen, on this PR) asks whether the name smuggles in a ranking — text
+below image — and whether `modality_narrowed` or `modality_carried_as_text` would
+say the same thing without it. Possibly. We are keeping `downgrade` for now, for
+one reason: the step down is not in rank, it is in information. The observation
+loses the tag that told the model what it was looking at, and that tag is the
+controlled variable for #9. If the name ever has to change, it is a one-line
+rename today and a schema migration in a quarter — which is the right ordering to
+find out in.
 
 ```json
 {"event": "provider.minicpm.modality_downgrade", "from": "integer", "to": "text"}
