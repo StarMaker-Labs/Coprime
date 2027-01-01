@@ -1,0 +1,233 @@
+# Provider supervision. One table per provider.
+#
+# Nothing in coprime/ reads this file yet. The router will, in a follow-up PR.
+# Landing it here first means the contract is settled before code depends on it.
+#
+# Rules of the table. Every one of these is asserted by
+# tests/test_providers_toml.py, not merely written down here.
+#
+#   * `enabled = false` must be enough to remove a provider from the router
+#     without a deploy and without a revert.
+#   * `deadline_ms` bounds one infer() call. A provider that never returns is
+#     worse than a provider that returns garbage, because garbage falls through.
+#   * `shed_order` is highest first. `local` is always last and is never
+#     disabled.
+#   * `shed_order` is unique across providers.
+#   * Exactly one owner per provider. "the team" is not an owner.
+#   * An enabled provider with an `[enablement]` block must record the gate
+#     as met. A gate that cannot be evaluated is a story we tell.
+#
+# This file is boundary B-6 in security/THREAT_MODEL.md. It is the first
+# boundary crossed at runtime rather than at authorship: after the router
+# reads it, a merge changes which providers take traffic with no deploy.
+
+schema = 1
+updated = "2027-01-01T00:00:00Z"   # human note. Untrusted. See [integrity].
+
+# ---------------------------------------------------------------------------
+# Authority. Written here so the pointer does not live in a review thread.
+#
+# ops/slo.toml is AUTHORITATIVE for:
+#   owner          — the human who gets the page
+#   error_budget   — the objective, and the number we are held to
+#
+# ops/providers.toml is AUTHORITATIVE for everything operational:
+#   deadline_ms, retries, backoff, jitter, breaker, shed_order, capabilities,
+#   enablement, shedding.
+#
+# Objectives outrank config. Where the two disagree on owner or budget, this
+# file is the copy and is wrong. The reverse pointer goes into ops/slo.toml
+# with the exporter, in a follow-up.
+#
+# Note on `local`: budget_error_rate = 0.0 here, not 0.001. 0.0 is the honest
+# number for the reference answer. There is no error budget for being the
+# thing everything else is measured against.
+# ---------------------------------------------------------------------------
+[authority]
+authoritative_owner = "ops/slo.toml"
+authoritative_budget = "ops/slo.toml"
+authoritative_operational = "ops/providers.toml"
+
+# ---------------------------------------------------------------------------
+# Defaults. A provider table may override any of these.
+# ---------------------------------------------------------------------------
+[defaults]
+deadline_ms = 250
+retries = 2
+backoff_base_ms = 20
+backoff_jitter = "full"          # sleep = rand(0, base * 2^attempt)
+breaker_window = "60s"
+breaker_min_calls = 20
+breaker_error_rate = 0.20        # open when rate > this over the window
+breaker_consecutive = 8          # or open on this many in a row
+half_open_probes = 3
+half_open_success_to_close = 3
+shed_order = 100                 # higher sheds earlier
+
+# ---------------------------------------------------------------------------
+# local — the reference answer. On-device, zero network, zero dependencies.
+#
+# `local` is not a provider in the affectionate sense. It is the answer we
+# print when nothing else answered. Zero network is not zero failure modes:
+# it has a CPU, a clock, and whatever leetcode/ and the parser feed it, which
+# is B-5 and currently the least assessed boundary in the model. Zero network
+# means failure modes we cannot reach from here, which is a different and
+# worse property.
+#
+# So the breaker on `local` does not shed and does not half-open into
+# anything. There is nowhere below it to fall through to. When it opens the
+# response is a page: the reference answer has stopped being the reference
+# answer, and everything printed since is a different question wearing the
+# right label.
+#
+# deadline_ms = 250, not 50. The 50 in ops/slo.toml is the objective
+# threshold for the whole answer measured at the end of the align stage. It
+# is not a call deadline. A 50 ms call deadline makes the reference answer
+# the first thing to time out under load, and then the fallthrough alarm
+# fires because of everything that went *to* local — the alert and the cause
+# are the same event.
+# ---------------------------------------------------------------------------
+[providers.local]
+owner = "mark"                   # from ops/slo.toml, which is authoritative
+enabled = true
+capabilities = ["integer"]
+deadline_ms = 250
+retries = 0                      # deterministic. Retrying a deterministic failure is noise.
+breaker_window = "60s"
+breaker_min_calls = 5
+breaker_consecutive = 3
+half_open_probes = 1
+half_open_success_to_close = 1
+shed_order = 1                   # last to go, never disabled
+budget_error_rate = 0.0          # from ops/slo.toml. No budget for the floor.
+never_disable = true
+on_breaker_open = "page"         # there is nothing below it to shed to
+notes = """
+Not a fallback in the affectionate sense. `local` is the reference answer.
+When fallthrough to local rises, we are not degrading, we are answering a
+different question and still printing the right label. Watch fallthrough_rate.
+When the local breaker opens, stop reading the answers.
+"""
+
+# ---------------------------------------------------------------------------
+# template — the copy-me provider. Registered, always unavailable.
+# ---------------------------------------------------------------------------
+[providers.template]
+owner = "unassigned"
+enabled = false
+capabilities = ["integer"]
+retries = 0
+shed_order = 100
+notes = "available() returns False. Nothing to supervise until someone fills it in."
+
+# ---------------------------------------------------------------------------
+# minicpm-o — PR #16. Remote. Needs real numbers before it takes traffic.
+# ---------------------------------------------------------------------------
+[providers.minicpm-o]
+owner = "rory.matsuda"
+enabled = false                  # flipped on only after the gate below is met
+capabilities = ["integer"]       # widen as the provider declares more
+deadline_ms = 2500               # remote call. Generous. Still bounded.
+retries = 2
+backoff_base_ms = 50
+backoff_jitter = "full"
+breaker_window = "60s"
+breaker_min_calls = 20
+breaker_error_rate = 0.20
+breaker_consecutive = 8
+half_open_probes = 3
+half_open_success_to_close = 3
+shed_order = 80                  # first to shed ahead of local
+budget_error_rate = 0.01         # 99% of the provider's own calls succeed
+
+# Load shedding. Applied at the router, in shed_order, when we are past
+# capacity. Shedding a provider is not an incident. Reaching local because
+# everything above you was shed IS worth a look.
+[providers.minicpm-o.shedding]
+max_inflight = 32                # per replica
+queue_depth = 64                 # beyond this, shed rather than queue
+queue_wait_ms = 200              # beyond this wait, shed rather than wait
+
+# Enablement gate. Two weeks with all three green before enabled = true.
+# gate_met is the machine-readable half. tests/test_providers_toml.py fails
+# on an enabled provider whose block exists and whose gate is not recorded.
+[providers.minicpm-o.enablement]
+gate_met = false                 # set true only with evidence, in a reviewed PR
+gate_window_days = 14
+error_rate_p99 = 0.02
+fallthrough_rate_max = 0.05
+p99_added_latency_ms = 2500
+notes = """
+Rory, change the owner line to whoever you want on it. I put it down because
+you integrate faster than we find owners and I would rather page myself than
+have the field blank.
+"""
+
+# ---------------------------------------------------------------------------
+# Integrity. B-6. The router hashes this file on every read, as parsed, and
+# exports the digest. Drift between what was reviewed and what is loaded is
+# then a metric rather than an inference.
+# ---------------------------------------------------------------------------
+[integrity]
+algorithm = "sha256"
+metric = "providers_config_digest"
+label = "sha"
+require_on_read = true
+trust_updated_field = false
+notes = "Digest is computed by the reader, not stored here. A stored digest would be a field someone edits and nobody checks, which is the same problem `updated` has."
+
+# ---------------------------------------------------------------------------
+# Exported metrics. Names are the contract; do not rename them casually.
+# ---------------------------------------------------------------------------
+[metrics]
+counters = [
+  "provider_infer_total{provider,status}",           # ok | error | timeout | shed
+  "provider_fallthrough_total{from,to}",
+  "provider_breaker_state{provider}",                # 0 closed 1 open 2 half-open
+]
+histograms = [
+  "provider_infer_seconds{provider,quantile}",
+  "provider_queue_seconds{provider,quantile}",
+]
+gauges = [
+  "provider_inflight{provider}",
+  "provider_available{provider}",                    # 1 when available() is True
+  "providers_config_digest{sha}",                    # B-6. Alive before the router reads.
+]
+
+# The one that matters. Fallthrough is silent: a provider at 100% error and a
+# system that is still correct look identical from the outside. Nothing pages
+# you on this. So we export it and we alarm on it.
+[alerts]
+- name: ProviderFallthroughSpike
+  expr: rate(provider_fallthrough_total{to="local"}[5m]) / rate(provider_infer_total[5m])
+  above: 0.05
+  for: 10m
+  severity: page
+  runbook: ops/runbooks/provider-fallthrough.md#fallthrough-is-silent
+
+- name: LocalBreakerOpen
+  expr: provider_breaker_state{provider="local"} == 1
+  for: 1m
+  severity: page
+  runbook: ops/runbooks/provider-fallthrough.md#the-reference-answer-broke
+  notes: Nowhere below local to fall through to. Every answer since the open is suspect.
+
+- name: ProviderBreakerOpen
+  expr: provider_breaker_state == 1
+  for: 2m
+  severity: ticket
+  runbook: ops/runbooks/provider-fallthrough.md#breaker-stuck-open
+
+- name: ProviderUnavailable
+  expr: provider_available == 0
+  for: 15m
+  severity: ticket
+  notes: A provider saying "not ready" for a quarter of an hour is a question for its owner.
+
+- name: ProvidersConfigDrift
+  expr: count by (sha) (providers_config_digest) > 1
+  for: 0m
+  severity: ticket
+  runbook: ops/runbooks/provider-fallthrough.md#config-drift
+  notes: Two digests in the same window means replicas loaded different files. B-6.
