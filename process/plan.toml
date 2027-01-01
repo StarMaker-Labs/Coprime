@@ -3,11 +3,14 @@
 #
 # Every open issue maps to exactly one workstream via `issues`. If an issue
 # has no workstream it is not in the plan, and coverage measures that gap.
-# Updated by the alignment ceremony. Last updated 2027-01-01, rev 2, after
-# Amanda Novak's review of this PR.
+# Updated by the alignment ceremony. Last updated 2027-01-01, rev 3, after
+# Konrad Ebel's and Amanda Novak's reviews of PR #18.
 #
 # Machine-checked by tests/test_plan_toml.py. Contract in prose, enforced by
 # test — the same shape Mark applied to ops/providers.toml in PR #17.
+#
+# Write access: anyone. The file has to parse, stay acyclic, and keep every
+# issue in exactly one workstream to pass CI, whoever wrote it.
 
 [[workstream]]
 id = "WS-1"
@@ -25,7 +28,11 @@ name = "Omni layer"
 lead = "Rory"
 goal = "More than one provider"
 confidence = "green"
-depends_on = ["WS-3"]
+# Rev 3: was ["WS-3"], which made a two-node cycle with WS-3 and left the
+# graph unorderable. Gating is not ordering — nothing in the omni layer is
+# blocked by assurance, it is gated by it (Amanda, review of #18). WS-3 keeps
+# the edge to us. We keep nothing.
+depends_on = []
 issues = [2, 9]
 notes = "Goal met at two providers (#16). Goal statement is being kept as written; Rory to propose the next one."
 
@@ -37,7 +44,7 @@ goal = "Every boundary modelled"
 confidence = "amber"
 depends_on = ["WS-2"]
 issues = [5, 11]
-notes = "Moved red -> amber 2027-01-01 on the strength of #17 (budgets, timeouts, breakers, runbook, on-call, B-6). Accepted by the lead, not imposed by the plan. Returns to red if tests/test_plan_toml.py is unfiled or unowned within two weeks, or if a provider lands with no ops/providers.toml entry and no [enablement] gate. B-5 (local, leetcode/ inputs, parser) is still the least assessed boundary in the model. Accepted until next review."
+notes = "Moved red -> amber 2027-01-01 on the strength of #17 (budgets, timeouts, breakers, runbook, on-call, B-6). Accepted by the lead, not imposed by the plan. Returns to red if a provider lands with no ops/providers.toml entry and no [enablement] gate. Least assessed boundary: B-5 (local, leetcode/ inputs, the parser) — the thing the amber is standing on, and it is named by the lead herself. Nwakamma, arXiv 2612.50961: overlong input cuts the head of the window and the program answers anyway, no error. Our rules live at the head of the input. We do not yet know whether anything truncates; 'we do not yet know' is the finding. Threat model entry owner: Amanda."
 
 # WS-4 depends on WS-1, WS-2 and WS-3. #14 (names above Ultra) is a pending
 # decision, not a dependency edge; it is tracked as a decision and deliberately
@@ -61,7 +68,7 @@ goal = "Awaiting a goal statement from the lead"
 confidence = "amber"
 depends_on = []
 issues = [3, 10]
-notes = "Only empty goal field in the plan. Carries two of Konrad's findings, which is the strongest evidence yet that the workstream was the right call."
+notes = "Only empty goal field in the plan. Carries two of Konrad's findings, which is the strongest evidence yet that the workstream was the right call. Konrad to write the goal statement. It enters the plan when it is true, not when the field is needed."
 
 [[workstream]]
 id = "WS-6"
@@ -104,12 +111,28 @@ issues = [4, 15]
 notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per Amanda — a cross-cutting workstream that blocks is a cross-cutting workstream with a veto."
 
 # --- coverage -------------------------------------------------------------
-# 2027-01-01, before this PR: 3 of 15 open issues mapped (20%).
-# 2027-01-01, after this PR:  15 of 15 open issues mapped (100%).
-# Both numbers are correct and they are not the same measurement: the 20% was
-# measured against a five-workstream plan that knew three issues, the 100%
-# against a nine-workstream plan. Coverage is bookkeeping. It is not delivery
-# and must not be counted as velocity until #15 says otherwise.
+# Read the caveat before you read the number.
+#
+# 2027-01-01, before PR #18: 3 of 15 open issues mapped (20%).
+# 2027-01-01, after PR #18:  15 of 15 open issues mapped (100%).
+#
+# Both numbers are correct and they are not the same measurement. The 20% was
+# measured against a five-workstream plan that knew three issues; the 100%
+# against a nine-workstream plan written the same week. Changing the
+# denominator changes the number, it does not change the lab. A combiner is
+# only ever compared at a fixed pair of components and the ranking can reverse
+# when you change the pair — same animal, different field. The headline row is
+# what gets screenshotted, so the caveat lives beside it and not in a report.
+#
+# Coverage is bookkeeping. It is not delivery and must not be counted as
+# velocity until #15 says otherwise.
+#
+# There is no weekly coverage report file. process/reports/plan-coverage-
+# week-52.md was 83 lines transcribed by hand out of this file, and
+# transcription is where a copy drifts from its source. Coverage is printed by
+# tests/test_plan_toml.py::test_plan_coverage_against_snapshot and the
+# alignment ceremony reads the test output. The snapshot lives in that test and
+# is dated there.
 # Snapshot of open issues at merge. #19 (Firecrawl) is not in it.
 
 [[pull_request]]
@@ -118,5 +141,5 @@ title = "plan: workstreams for the fifteen open issues, coverage map, and WS-3 m
 author = "Scott Brennan"
 workstreams = ["WS-0", "WS-1", "WS-2", "WS-3", "WS-4", "WS-5", "WS-6", "WS-7", "WS-8"]
 merged = false
-revision = 2
-revision_note = "WS-4 cycle broken, WS-0 inverted, tests/test_plan_toml.py filed, baseline note added to the coverage headline."
+revision = 3
+revision_note = "WS-2/WS-3 cycle broken (WS-2 depends_on empty), coverage snapshot split out of the file-only test, weekly report deleted and its caveat folded into this file, B-5 recorded in WS-3."

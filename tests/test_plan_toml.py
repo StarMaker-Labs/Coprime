@@ -6,25 +6,34 @@ Adversarial Assurance).
 Requested in Amanda's review of PR #18, point 2: `issues` became machine-
 readable and nothing read it, which made the Definition of Ready aspirational
 in TOML. Same shape as ops/providers.toml before PR #17 — contract settled in
-prose, enforced by test two commits later. This is the test.
+prose, enforced by test two commits later.
 
-Four assertions:
+Split in rev 3, because two different jobs were sharing one function and each
+job has a different red signal:
 
-1. every open issue number appears in exactly one workstream's `issues`
-   — no gaps, no double-assignment;
-2. every id in `depends_on` exists, and the dependency graph is acyclic;
-3. every workstream has id, lead, goal, confidence;
-4. confidence is one of green | amber | red.
+**File-only. Red when the plan is wrong. This is the one people trust.**
 
-Assertion 1 is the one that matters, because it means plan coverage stops
-being a number someone types into a comment.
+1. every `issues` entry is an int;
+2. no issue number is claimed by two workstreams;
+3. every id in `depends_on` exists, and the dependency graph is acyclic;
+4. every workstream has id, lead, goal, confidence;
+5. confidence is one of green | amber | red.
 
-`OPEN_ISSUES` is a dated snapshot of the open issue numbers at the last
-alignment ceremony. It is the one manual field, and it is refreshed in the
-ceremony, not in this file. When it fails because an issue closed or opened,
-that is the ceremony doing its job.
+**Snapshot. Red when the plan stops knowing about the issues.**
 
-Standard library only.
+6. every issue in the dated snapshot has a workstream (the gap check);
+7. no workstream claims an issue the snapshot does not know.
+
+The gap check is the whole point of the file — without it a workstream can
+drop `issues = [5, 11]` and everything above still passes (Amanda). The
+snapshot is a hand-typed constant that goes stale the moment an issue closes,
+and a test known-red until someone remembers to edit a constant is a test
+people learn to ignore (Konrad). Both are correct, so they are now separate
+functions with separate names, and the snapshot test says its own date in its
+failure message. It is allowed to be red between ceremonies. That is the
+alignment ceremony telling you it is due.
+
+Standard library only. Refresh `OPEN_ISSUES` at the ceremony, not here.
 """
 
 import tomllib
@@ -32,8 +41,10 @@ from pathlib import Path
 
 PLAN_PATH = Path(__file__).resolve().parents[1] / "process" / "plan.toml"
 
-# Snapshot: open issues as at the 2027-01-01 alignment. Refresh at ceremony.
+# Dated snapshot of open issue numbers at the last alignment ceremony.
+# Refreshed in the ceremony, never as a side effect of a PR.
 OPEN_ISSUES = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
+OPEN_ISSUES_DATE = "2027-01-01"
 
 REQUIRED_FIELDS = ("id", "lead", "goal", "confidence")
 VALID_CONFIDENCE = frozenset({"green", "amber", "red"})
@@ -46,6 +57,30 @@ def _load():
 
 def _workstreams():
     return _load()["workstream"]
+
+
+def _claimed():
+    """issue number -> [workstream ids claiming it]"""
+    claimed = {}
+    for ws in _workstreams():
+        for number in ws.get("issues", []):
+            claimed.setdefault(number, []).append(ws["id"])
+    return claimed
+
+
+def _coverage_line(claimed):
+    known = OPEN_ISSUES & set(claimed)
+    total = len(OPEN_ISSUES) or 1
+    pct = 100 * len(known) // total
+    return (
+        f"plan coverage: {len(known)}/{len(OPEN_ISSUES)} open issues mapped "
+        f"({pct}%) — snapshot dated {OPEN_ISSUES_DATE}, "
+        f"{len(_workstreams())} workstreams. "
+        "Coverage is bookkeeping, not delivery."
+    )
+
+
+# --- file-only: red when the plan is wrong ---------------------------------
 
 
 def test_plan_parses():
@@ -70,7 +105,28 @@ def test_confidence_is_a_known_colour():
         )
 
 
+def test_issue_entries_are_integers():
+    for ws in _workstreams():
+        for number in ws.get("issues", []):
+            assert isinstance(number, int), (
+                f"{ws['id']} has a non-integer issue number: {number!r}"
+            )
+
+
+def test_no_issue_is_claimed_by_two_workstreams():
+    doubled = {
+        n: owners for n, owners in _claimed().items() if len(owners) > 1
+    }
+    assert not doubled, (
+        "issues assigned to more than one workstream: "
+        + ", ".join(f"#{n} -> {owners}" for n, owners in sorted(doubled.items()))
+    )
+
+
 def test_dependencies_exist_and_graph_is_acyclic():
+    """Two cycles found in PR #18 by reading (Amanda, rev 1) and by this test
+    (rev 2). Nine nodes is not a large graph to need a detector for; it is
+    large enough that the detector has now paid for itself twice."""
     workstreams = _workstreams()
     ids = {ws["id"] for ws in workstreams}
     assert len(ids) == len(workstreams), "duplicate workstream id in the plan"
@@ -98,25 +154,30 @@ def test_dependencies_exist_and_graph_is_acyclic():
             visit(ws_id, [])
 
 
-def test_every_open_issue_belongs_to_exactly_one_workstream():
-    seen = {}
-    for ws in _workstreams():
-        for number in ws.get("issues", []):
-            assert isinstance(number, int), (
-                f"{ws['id']} has a non-integer issue number: {number!r}"
-            )
-            seen.setdefault(number, []).append(ws["id"])
+# --- snapshot: red when the plan stops knowing about the issues ------------
 
-    gaps = sorted(OPEN_ISSUES - set(seen))
-    doubled = sorted(n for n, owners in seen.items() if len(owners) > 1)
-    unknown = sorted(set(seen) - OPEN_ISSUES)
 
-    assert not gaps, f"open issues with no workstream: {gaps}"
-    assert not doubled, (
-        "issues assigned to more than one workstream: "
-        + ", ".join(f"#{n} -> {owners}" for n, owners in ((n, seen[n]) for n in doubled))
+def test_plan_coverage_against_snapshot():
+    """Red between ceremonies is this test doing its job, not breaking.
+
+    Coverage snapshot dated OPEN_ISSUES_DATE; refresh at the alignment
+    ceremony. Prints the number for the ceremony to read — there is no
+    transcribed report file, because a hand-copied table is a second file
+    asserting things the plan does not assert.
+    """
+    claimed = _claimed()
+    print(_coverage_line(claimed))
+
+    gaps = sorted(OPEN_ISSUES - set(claimed))
+    unknown = sorted(set(claimed) - OPEN_ISSUES)
+
+    assert not gaps, (
+        f"open issues with no workstream: {gaps}. "
+        f"Coverage snapshot dated {OPEN_ISSUES_DATE} — refresh OPEN_ISSUES at "
+        "the alignment ceremony, or the plan is genuinely missing them."
     )
     assert not unknown, (
-        f"workstreams claim issues that are not in the snapshot: {unknown}. "
-        "Closed or renumbered? Refresh OPEN_ISSUES at the alignment ceremony."
+        f"workstreams claim issues the snapshot does not know: {unknown}. "
+        f"Snapshot dated {OPEN_ISSUES_DATE}. Closed or renumbered? Refresh at "
+        "the ceremony."
     )
