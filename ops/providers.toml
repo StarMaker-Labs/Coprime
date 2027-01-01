@@ -6,13 +6,15 @@
 # Rules of the table. Every one of these is asserted by
 # tests/test_providers_toml.py, not merely written down here.
 #
+#   * Every name registered in coprime.providers.PROVIDERS has a table here. A
+#     registered provider with no table is a provider with no owner, and the
+#     owner check cannot see it, because it only looks at what is in the file.
 #   * `enabled = false` must be enough to remove a provider from the router
 #     without a deploy and without a revert.
 #   * `deadline_ms` bounds one infer() call. A provider that never returns is
 #     worse than a provider that returns garbage, because garbage falls through.
 #   * `shed_order` is highest first. `local` is always last and is never
-#     disabled.
-#   * `shed_order` is unique across providers.
+#     disabled, and `shed_order` is unique across providers.
 #   * Exactly one owner per provider. "the team" is not an owner.
 #   * An enabled provider with an `[enablement]` block must record the gate
 #     as met. A gate that cannot be evaluated is a story we tell.
@@ -70,22 +72,18 @@ shed_order = 100                 # higher sheds earlier
 # `local` is not a provider in the affectionate sense. It is the answer we
 # print when nothing else answered. Zero network is not zero failure modes:
 # it has a CPU, a clock, and whatever leetcode/ and the parser feed it, which
-# is B-5 and currently the least assessed boundary in the model. Zero network
-# means failure modes we cannot reach from here, which is a different and
-# worse property.
+# is B-5 and the least assessed boundary in the model.
 #
-# So the breaker on `local` does not shed and does not half-open into
-# anything. There is nowhere below it to fall through to. When it opens the
-# response is a page: the reference answer has stopped being the reference
-# answer, and everything printed since is a different question wearing the
-# right label.
+# The breaker on `local` does not shed and does not half-open into anything.
+# There is nowhere below it to fall through to. When it opens the response is
+# a page: the reference answer has stopped being the reference answer, and
+# everything printed since is a different question wearing the right label.
 #
-# deadline_ms = 250, not 50. The 50 in ops/slo.toml is the objective
-# threshold for the whole answer measured at the end of the align stage. It
-# is not a call deadline. A 50 ms call deadline makes the reference answer
-# the first thing to time out under load, and then the fallthrough alarm
-# fires because of everything that went *to* local — the alert and the cause
-# are the same event.
+# deadline_ms = 250, not 50. The 50 in ops/slo.toml is the objective threshold
+# for the whole answer at the end of the align stage, not a call deadline. A
+# 50 ms call deadline makes the reference answer the first thing to time out
+# under load, and then the fallthrough alarm fires because of everything that
+# went *to* local — the alert and the cause are the same event.
 # ---------------------------------------------------------------------------
 [providers.local]
 owner = "mark"                   # from ops/slo.toml, which is authoritative
@@ -110,7 +108,10 @@ When the local breaker opens, stop reading the answers.
 """
 
 # ---------------------------------------------------------------------------
-# template — the copy-me provider. Registered, always unavailable.
+# template — the copy-me provider. Registered, always unavailable. It has a
+# table because the rule is "every registered provider has a table", and a
+# rule with an exception for the provider everyone remembers to think about
+# is not a rule.
 # ---------------------------------------------------------------------------
 [providers.template]
 owner = "unassigned"
@@ -161,6 +162,60 @@ notes = """
 Rory, change the owner line to whoever you want on it. I put it down because
 you integrate faster than we find owners and I would rather page myself than
 have the field blank.
+"""
+
+# ---------------------------------------------------------------------------
+# firecrawl — PR #19. Web knowledge stage. Remote, and the remote-est thing we
+# run: infer() leaves the building, fetches someone else's website, and comes
+# back with their HTML.
+#
+# deadline_ms = 5000, the largest in the file, and the least trusted. A model
+# call at least runs our code on our GPU. A scrape runs on a third party's
+# schedule, behind their rate limiter, against a page whose shape we do not
+# own. Generous because it will legitimately be slow; bounded because a
+# provider that never returns is worse than one that returns garbage.
+#
+# shed_order = 70, below minicpm-o: past capacity we shed the least
+# load-bearing remote provider first, and `local` stays strictly last.
+#
+# What this does at n = 10^9 we do not know, and neither does the upstream.
+# That is #8, and an issue is the difference between a known unknown and a hole.
+# ---------------------------------------------------------------------------
+[providers.firecrawl]
+owner = "rory.matsuda"
+enabled = false                  # flipped on only after the gate below is met
+capabilities = ["integer"]       # widen as the provider declares more
+deadline_ms = 5000               # remote scrape. Largest in the file. Bounded.
+retries = 2
+backoff_base_ms = 100            # remote rate limits recover in seconds, not millis
+backoff_jitter = "full"
+breaker_window = "60s"
+breaker_min_calls = 20
+breaker_error_rate = 0.20
+breaker_consecutive = 8
+half_open_probes = 3
+half_open_success_to_close = 3
+shed_order = 70                  # sheds after minicpm-o; least load-bearing remote
+budget_error_rate = 0.01         # 99% of the provider's own calls succeed
+
+[providers.firecrawl.shedding]
+max_inflight = 32                # per replica
+queue_depth = 64                 # beyond this, shed rather than queue
+queue_wait_ms = 500              # a scrape may wait longer than a model call
+
+# Same gate as minicpm-o. Same shape, so the enablement PR for either one
+# reads the same way.
+[providers.firecrawl.enablement]
+gate_met = false                 # set true only with evidence, in a reviewed PR
+gate_window_days = 14
+error_rate_p99 = 0.02
+fallthrough_rate_max = 0.05
+p99_added_latency_ms = 5000
+notes = """
+Rory, change the owner line to whoever you want on it. Same as minicpm-o.
+Before this is flipped on I want the upstream rate limit written down here or
+in the runbook. Not a number we measured once under no load. The number they
+publish. Then we size against it instead of finding out.
 """
 
 # ---------------------------------------------------------------------------

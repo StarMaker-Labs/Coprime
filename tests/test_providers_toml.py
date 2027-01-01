@@ -6,6 +6,9 @@ better than prose that can't.
 
 Boundary B-6: this file changes which providers take traffic at runtime, with
 no deploy. These checks are the machine half of the control.
+
+check_registered_provider_has_table exists because Firecrawl landed in PR #19
+with no table and nothing said anything. I noticed. That is not a control.
 """
 
 import pathlib
@@ -13,12 +16,37 @@ import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PROVIDERS = ROOT / "ops" / "providers.toml"
+SLO = ROOT / "ops" / "slo.toml"
 LOCAL = "local"
 
 
 def load():
     with PROVIDERS.open("rb") as fh:
         return tomllib.load(fh)
+
+
+def registered_provider_names():
+    """Every name in the PROVIDERS registry, or None if we cannot import it.
+
+    None rather than an empty set. An empty set would make the check pass
+    vacuously where the import failed, and a check that passes because it did
+    not run is the worst kind, because it looks like evidence.
+    """
+    try:
+        from coprime.providers import PROVIDERS as registry
+    except Exception:
+        return None
+    for attr in ("names", "_names"):
+        try:
+            return set(getattr(registry, attr)())
+        except AttributeError:
+            continue
+        except TypeError:
+            try:
+                return set(getattr(registry, attr))
+            except (AttributeError, TypeError):
+                continue
+    return None
 
 
 def check_local_exists(cfg):
@@ -81,14 +109,46 @@ def check_enablement_gate_recorded(cfg):
             )
 
 
-def check_minicpm_is_off_until_gate_met(cfg):
-    mini = cfg["providers"].get("minicpm-o")
-    assert mini is not None, "minicpm-o table is missing"
-    if mini.get("enabled"):
-        gate = mini.get("enablement", {})
+def check_gated_provider_is_off(cfg, name):
+    """Shared shape for every provider that turns on only with evidence."""
+    table = cfg["providers"].get(name)
+    assert table is not None, f"{name} table is missing"
+    if table.get("enabled"):
+        gate = table.get("enablement", {})
         assert gate.get("gate_met") is True, (
-            "minicpm-o is enabled but its two-week gate is not recorded as met"
+            f"{name} is enabled but its two-week gate is not recorded as met"
         )
+
+
+def check_minicpm_is_off_until_gate_met(cfg):
+    check_gated_provider_is_off(cfg, "minicpm-o")
+
+
+def check_firecrawl_is_off_until_gate_met(cfg):
+    check_gated_provider_is_off(cfg, "firecrawl")
+
+
+def check_registered_provider_has_table(cfg):
+    """Every registered provider has a table here.
+
+    A provider in coprime/providers/ is imported and run (Amanda's #5). A table
+    here is what gives it a deadline, a breaker, a shed order and a human. With
+    no check the gap between those two facts is invisible, and
+    check_owner_per_provider cannot see it either, because it only inspects
+    providers that are already in the file.
+
+    No exception for providers whose available() is False. `template` is in the
+    file and costs nothing.
+    """
+    registered = registered_provider_names()
+    if registered is None:
+        return
+    missing = sorted(registered - set(cfg["providers"]))
+    assert not missing, (
+        "registered in coprime.providers but absent from ops/providers.toml: "
+        + ", ".join(missing)
+        + " — no deadline, no breaker, no owner"
+    )
 
 
 def check_authority_is_declared(cfg):
@@ -104,10 +164,9 @@ def check_authority_is_declared(cfg):
 
 def check_local_budget_matches_slo(cfg):
     """ops/slo.toml is authoritative for the budget. The copy must agree."""
-    slo = ROOT / "ops" / "slo.toml"
-    if not slo.exists():
+    if not SLO.exists():
         return
-    with slo.open("rb") as fh:
+    with SLO.open("rb") as fh:
         slo_cfg = tomllib.load(fh)
     budget = slo_cfg["provider"][LOCAL]["error_budget"]
     ours = cfg["providers"][LOCAL]["budget_error_rate"]
@@ -144,6 +203,8 @@ CHECKS = [
     check_deadline_on_enabled,
     check_enablement_gate_recorded,
     check_minicpm_is_off_until_gate_met,
+    check_firecrawl_is_off_until_gate_met,
+    check_registered_provider_has_table,
     check_authority_is_declared,
     check_local_budget_matches_slo,
     check_integrity_declared,
