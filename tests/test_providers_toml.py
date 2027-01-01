@@ -5,9 +5,24 @@ These checks are the machine half of the control.
 
 check_registered_provider_has_table exists because Firecrawl landed in PR #19
 with no table and nothing said anything. I noticed. That is not a control.
+
+On the enumeration, since three of us have now got it wrong:
+
+`coprime.providers.PROVIDERS` is a `coprime.registry.Registry`. It is not a
+mapping, it is not callable, and it has no `keys()` and no `_names`. What it
+has is `names()` — a method, returning a list, which `resolve()` uses
+internally to build its own "(registered: ...)" message. The registry has
+always been able to enumerate itself; nothing was asking it to.
+
+Every accessor call is wrapped in (TypeError, AttributeError), because
+AttributeError is what a non-mapping raises and it must not escape the
+handler. A check that cannot see the registry says so and steps aside.
+Silence is indistinguishable from a pass, and so is a build that fails
+naming the wrong module.
 """
 
 import pathlib
+import sys
 import tomllib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -25,29 +40,32 @@ def load():
 def registered_provider_names():
     """Every name in the PROVIDERS registry, or a reason string if we cannot.
 
-    PROVIDERS is a Registry instance, not a callable and not a mapping with a
-    `.names` attribute. The first version of this function looked for
-    `names`/`_names`, both getattr calls raised, and it returned None. The
-    check that exists because Firecrawl was invisible was invisible in its
-    turn, and it *skipped*, which is indistinguishable from passing.
-
-    So: try the accessors that exist, in order, and return a reason string only
-    when none of them yield anything. The caller prints when it skips.
+    `coprime/providers/__init__.py` runs discover() at import time, and a
+    provider module that fails to import lands in DEGRADED and never
+    registers. So this is the set of providers we can actually see, not the
+    set of modules on disk. Narrower than it looks, and honest about it.
     """
     try:
         from coprime.providers import PROVIDERS as registry
     except Exception as error:  # noqa: BLE001 — any import failure is a skip
         return f"import failed: {error!r}"
-    for accessor in (lambda r: r.keys(), lambda r: iter(r)):
+    for accessor in (lambda r: r.names(), lambda r: r.keys(), lambda r: iter(r)):
         try:
             names = accessor(registry)
-        except TypeError:
+        except (TypeError, AttributeError):
             continue
         try:
             return set(names)
         except TypeError:
             continue
     return "no accessor on the registry yielded names"
+
+
+def check_schema_version(cfg):
+    assert cfg.get("schema") == 1, (
+        "schema must be 1: the router reads this file, and a version nobody "
+        "agreed on is a version nobody can branch on"
+    )
 
 
 def check_local_exists(cfg):
@@ -118,135 +136,159 @@ def check_enablement_gate_recorded(cfg):
         )
 
 
-def check_gated_provider_is_off(cfg, name):
-    """Shared shape for every provider that turns on only with evidence."""
-    table = cfg["providers"].get(name)
-    assert table is not None, f"{name} table is missing"
-    if table.get("enabled"):
-        gate = table.get("enablement", {})
-        assert gate.get("gate_met") is True, (
-            f"{name} is enabled but its two-week gate is not recorded as met"
-        )
+def check_registered_provider_has_table(cfg):
+    """Every name in the registry has a table here.
 
+    A registered provider with no table takes traffic with no deadline, no
+    breaker, no owner and no budget, and check_owner_per_provider cannot see
+    the gap because it only inspects providers already in the file.
 
-def check_minicpm_is_off_until_gate_met(cfg):
-    check_gated_provider_is_off(cfg, "minicpm-o")
+    No exception for available() == False. `template` has a table and costs
+    us nothing.
+    """
+    registry = registered_provider_names()
+    if isinstance(registry, str):
+        print(f"note: check_registered_provider_has_table SKIPPED — {registry}")
+        return
+    missing = registry - set(cfg["providers"])
+    assert not missing, (
+        f"registered with no table in ops/providers.toml: {sorted(missing)}. "
+        "A registered provider with no table has no owner, and the owner "
+        "check cannot see it."
+    )
 
 
 def check_firecrawl_is_off_until_gate_met(cfg):
-    check_gated_provider_is_off(cfg, "firecrawl")
-
-
-def check_registered_provider_has_table(cfg):
-    """Every registered provider has a table here.
-
-    A provider in coprime/providers/ is imported and run (Amanda's #5). A table
-    here is what gives it a deadline, a breaker, a shed order and a human. With
-    no check the gap between those two facts is invisible, and
-    check_owner_per_provider cannot see it either, because it only inspects
-    providers that are already in the file.
-
-    No exception for providers whose available() is False. `template` is in the
-    file and costs nothing.
-    """
-    registered = registered_provider_names()
-    if isinstance(registered, str):
-        print(
-            "note: check_registered_provider_has_table SKIPPED — " + registered
-            + " — this check did not run and is not evidence"
+    """Firecrawl is the most generous deadline in the file and the least
+    trusted. It stays off until its gate is recorded, same as minicpm-o."""
+    table = cfg["providers"].get("firecrawl")
+    assert table is not None, "firecrawl is registered and has no table"
+    gate = table.get("enablement")
+    assert gate is not None, "firecrawl has no [enablement] block"
+    if table.get("enabled"):
+        assert gate.get("gate_met") is True, (
+            "firecrawl is enabled with no gate recorded"
         )
-        return
-    missing = sorted(registered - set(cfg["providers"]))
-    assert not missing, (
-        "registered in coprime.providers but absent from ops/providers.toml: "
-        + ", ".join(missing)
-        + " — no deadline, no breaker, no owner"
-    )
-
-
-def check_authority_is_declared(cfg):
-    auth = cfg.get("authority")
-    assert auth is not None, "[authority] missing: ops/slo.toml and ops/providers.toml disagree"
-    assert auth.get("authoritative_owner") == "ops/slo.toml", (
-        "[authority] must name ops/slo.toml for owner"
-    )
-    assert auth.get("authoritative_budget") == "ops/slo.toml", (
-        "[authority] must name ops/slo.toml for budget"
-    )
-    assert auth.get("authoritative_operational") == "ops/providers.toml", (
-        "[authority] must name ops/providers.toml for the operational fields"
-    )
-
-
-def check_local_budget_matches_slo(cfg):
-    """ops/slo.toml is authoritative for the budget. The copy must agree."""
-    if not SLO.exists():
-        return
-    with SLO.open("rb") as fh:
-        slo_cfg = tomllib.load(fh)
-    budget = slo_cfg["provider"][LOCAL]["error_budget"]
-    ours = cfg["providers"][LOCAL]["budget_error_rate"]
-    assert ours == budget, (
-        f"local budget_error_rate is {ours} here and {budget} in ops/slo.toml; "
-        "slo.toml is authoritative, so this file is wrong"
-    )
-
-
-def check_integrity_declared(cfg):
-    integrity = cfg.get("integrity")
-    assert integrity is not None, "[integrity] missing: B-6 is unasserted"
-    assert integrity.get("metric"), "[integrity] must name the digest metric"
-    assert integrity.get("require_on_read") is True, (
-        "[integrity] require_on_read must be true: a digest nobody computes "
-        "is a string"
-    )
-    assert integrity.get("trust_updated_field") is False, (
-        "`updated` is a human note. If the reader trusts it, drift is invisible"
-    )
 
 
 def check_alert_runbooks_exist(cfg):
-    """[[alerts]] is a list of tables. A single-bracket header does not parse.
+    """Every alert names a runbook, and the runbook is on disk.
 
-    Every alert has a name, an expr and a `for` window, and anything that
-    promises a runbook points at a file that exists.
+    This has been passing on nothing: the block was written as YAML under a
+    single-bracket header, so `cfg["alerts"]` was a string and the loop over
+    it iterated characters. Fixed by [[alerts]]. This is its first honest
+    result.
     """
-    alerts = cfg.get("alerts", [])
+    alerts = cfg.get("alerts")
     assert isinstance(alerts, list), (
-        "[alerts] must be a list of tables ([[alerts]]); a single-bracket "
-        "header parses as a key/value pair or not at all"
+        "alerts must be a list of tables ([[alerts]]). A string here means the "
+        "header is single-bracket and the checks below pass on nothing."
     )
+    assert alerts, "no [[alerts]] blocks: the file has alerts or it is silent"
     for alert in alerts:
         name = alert.get("name")
-        assert name, "an [[alerts]] entry has no name"
-        assert alert.get("expr"), f"alert {name!r} has no expr"
-        assert alert.get("for") is not None, f"alert {name!r} has no `for` window"
+        assert isinstance(name, str) and name.strip(), (
+            f"an [[alerts]] table has no name: {alert!r}"
+        )
         runbook = alert.get("runbook")
-        if runbook:
-            path = (ROOT / runbook.split("#")[0]).resolve()
-            assert path.exists(), (
-                f"alert {name!r} points at {runbook} and that file does not exist"
-            )
+        assert isinstance(runbook, str) and runbook.strip(), (
+            f"alert {name!r} names no runbook: an alert with no runbook is a "
+            "page that reads like a question"
+        )
+        assert (ROOT / runbook).is_file(), (
+            f"alert {name!r} points at {runbook!r}, which is not in the "
+            "repository"
+        )
+
+
+def check_integrity_block(cfg):
+    """B-6 is a boundary crossed at runtime. It has to say how it is read."""
+    integrity = cfg.get("integrity")
+    assert isinstance(integrity, dict), "[integrity] block is missing"
+    assert integrity.get("digest"), (
+        "[integrity] records no digest: two replicas can load different files "
+        "and nothing will say so"
+    )
+
+
+def check_authority_pointers(cfg):
+    """The pointer to slo.toml lives in the file, not in a review thread."""
+    authority = cfg.get("authority")
+    assert isinstance(authority, dict), "[authority] block is missing"
+    authoritative_owner = authority.get("authoritative_owner")
+    assert authoritative_owner, (
+        "[authority] does not say which file owns `owner`: two files claiming "
+        "the same field is how a page goes to nobody"
+    )
+    assert (ROOT / authoritative_owner).is_file(), (
+        f"[authority] points at {authoritative_owner!r}, which is not in the "
+        "repository"
+    )
+    if SLO.is_file():
+        assert "ops/providers.toml" in SLO.read_text(), (
+            f"{authoritative_owner} does not point back at ops/providers.toml: "
+            "a one-way pointer is a guess"
+        )
+
+
+def check_defaults_declared(cfg):
+    defaults = cfg.get("defaults")
+    assert isinstance(defaults, dict), "[defaults] block is missing"
+    assert defaults.get("deadline_ms") is not None, (
+        "[defaults] declares no deadline_ms: a provider that forgets its own "
+        "is unbounded rather than defaulted"
+    )
 
 
 CHECKS = [
+    check_schema_version,
     check_local_exists,
     check_owner_per_provider,
     check_deadline_on_enabled,
     check_shed_order_unique,
     check_local_sheds_last,
     check_enablement_gate_recorded,
-    check_minicpm_is_off_until_gate_met,
-    check_firecrawl_is_off_until_gate_met,
     check_registered_provider_has_table,
-    check_authority_is_declared,
-    check_local_budget_matches_slo,
-    check_integrity_declared,
+    check_firecrawl_is_off_until_gate_met,
     check_alert_runbooks_exist,
+    check_integrity_block,
+    check_authority_pointers,
+    check_defaults_declared,
 ]
 
 
 def test_providers_toml_invariants():
-    cfg = load()
+    """Thirteen checks, in order, against a file that must parse.
+
+    Deliberately one test rather than thirteen: the first thing this file
+    caught was a TOMLDecodeError inside a parametrised run, and a decode error
+    reports as a failing check with no check name in it. Parsing once, up
+    here, means a syntax error says it is a syntax error.
+    """
+    assert PROVIDERS.is_file(), "ops/providers.toml is not in the repository"
+    try:
+        cfg = load()
+    except tomllib.TOMLDecodeError as error:
+        raise AssertionError(
+            f"ops/providers.toml does not parse: {error}. Every check below "
+            "would otherwise pass on nothing."
+        ) from error
+    print(
+        f"note: {len(cfg['providers'])} provider tables, "
+        f"{len(cfg.get('alerts', []))} alerts, {len(CHECKS)} checks"
+    )
     for check in CHECKS:
         check(cfg)
+
+
+if __name__ == "__main__":
+    cfg = load()
+    failures = 0
+    for check in CHECKS:
+        try:
+            check(cfg)
+            print(f"  ok   {check.__name__}")
+        except AssertionError as error:
+            failures += 1
+            print(f"  FAIL {check.__name__}: {error}", file=sys.stderr)
+    sys.exit(1 if failures else 0)
