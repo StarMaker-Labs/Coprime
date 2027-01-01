@@ -3,8 +3,8 @@
 #
 # Every open issue maps to exactly one workstream via `issues`. If an issue
 # has no workstream it is not in the plan, and coverage measures that gap.
-# Updated by the alignment ceremony. Last updated 2027-01-01, rev 3, after
-# Konrad Ebel's and Amanda Novak's reviews of PR #18.
+# Updated by the alignment ceremony. Last updated 2027-01-01, rev 4, after
+# #20 and #23 merged and #22 and #24 opened.
 #
 # Machine-checked by tests/test_plan_toml.py. Contract in prose, enforced by
 # test — the same shape Mark applied to ops/providers.toml in PR #17.
@@ -34,7 +34,7 @@ confidence = "green"
 # the edge to us. We keep nothing.
 depends_on = []
 issues = [2, 9]
-notes = "Goal met at two providers (#16). Goal statement is being kept as written; Rory to propose the next one."
+notes = "Goal met at two providers (#16), met again at three with Agnes-3.1-Flash (#23). Goal statement kept as written; Rory to propose the next one at the alignment ceremony. #23 also fixed the boundary shape WS-3 asked for in rev 3 — declared boundary, ops/providers.toml table, one attempt, one deadline."
 
 [[workstream]]
 id = "WS-3"
@@ -43,8 +43,8 @@ lead = "Amanda"
 goal = "Every boundary modelled"
 confidence = "amber"
 depends_on = ["WS-2"]
-issues = [5, 11]
-notes = "Moved red -> amber 2027-01-01 on the strength of #17 (budgets, timeouts, breakers, runbook, on-call, B-6). Accepted by the lead, not imposed by the plan. Returns to red if a provider lands with no ops/providers.toml entry and no [enablement] gate. Least assessed boundary: B-5 (local, leetcode/ inputs, the parser) — the thing the amber is standing on, and it is named by the lead herself. Nwakamma, arXiv 2612.50961: overlong input cuts the head of the window and the program answers anyway, no error. Our rules live at the head of the input. We do not yet know whether anything truncates; 'we do not yet know' is the finding. Threat model entry owner: Amanda."
+issues = [5, 11, 22]
+notes = "Moved red -> amber 2027-01-01 on the strength of #17 (budgets, timeouts, breakers, runbook, on-call, B-6). Accepted by the lead, not imposed by the plan. Returns to red if a provider lands with no ops/providers.toml entry and no [enablement] gate. Rev 4: that condition has now occurred once — #22, Agnes-3.1-Pro merged with no boundary, no supervision and a runtime dynamic import — and has not been retired. Amber stays, with the reason beside it rather than softened in the same commit. #23 is the counter-example: Flash landed with the shape this workstream asked for. Least assessed boundary is still B-5 (local, leetcode/ inputs, the parser) — the thing the amber is standing on, and it is named by the lead herself. Nwakamma, arXiv 2612.50961: overlong input cuts the head of the window and the program answers anyway, no error. Our rules live at the head of the input. We do not yet know whether anything truncates; 'we do not yet know' is the finding. Threat model entry owner: Amanda."
 
 # WS-4 depends on WS-1, WS-2 and WS-3. #14 (names above Ultra) is a pending
 # decision, not a dependency edge; it is tracked as a decision and deliberately
@@ -58,7 +58,7 @@ goal = "The moment"
 confidence = "green"
 depends_on = ["WS-1", "WS-2", "WS-3"]
 issues = [6, 14]
-notes = "Naming decision #14 pending. Carried as a decision, not as a graph edge."
+notes = "Naming decision #14 pending; Lauren commented again 2027-01-01 and it is no closer. Carried as a decision, not as a graph edge. #24 may touch #14 — Helen to say which way."
 
 [[workstream]]
 id = "WS-5"
@@ -78,7 +78,7 @@ goal = "Capacity, supervision and drills are all written down before they are ne
 confidence = "green"
 depends_on = ["WS-2"]
 issues = [8]
-notes = "New 2027-01-01. Absorbs the ops work from #17. Drills: the drill is WS-6, and a gap the drill discovers is a finding in WS-3. Both halves written down so the first drill is neither counted twice nor not at all. Open at steering: no dependency on WS-3, which supervises this surface."
+notes = "New 2027-01-01. Absorbs the ops work from #17. Delivered so far: supervision and the registry-table assertion (#20). Drills: the drill is WS-6, and a gap the drill discovers is a finding in WS-3. Both halves written down so the first drill is neither counted twice nor not at all. Open at steering: no dependency on WS-3, which supervises this surface."
 
 [[workstream]]
 id = "WS-7"
@@ -87,8 +87,8 @@ lead = "Helen"
 goal = "A newcomer and a non-native speaker get the same document"
 confidence = "green"
 depends_on = []
-issues = [7, 13]
-notes = "New 2027-01-01. Split out of WS-4; documentation was falling between launch and engineering."
+issues = [7, 13, 24]
+notes = "New 2027-01-01. Split out of WS-4; documentation was falling between launch and engineering. Rev 4: #24 (Language: \"native\") mapped here. Helen to confirm whether it is a language issue or a naming issue, since it touches #14."
 
 [[workstream]]
 id = "WS-8"
@@ -115,14 +115,15 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 #
 # 2027-01-01, before PR #18: 3 of 15 open issues mapped (20%).
 # 2027-01-01, after PR #18:  15 of 15 open issues mapped (100%).
+# 2027-01-01, rev 4:         15 of 15 open issues mapped (100%).
 #
-# Both numbers are correct and they are not the same measurement. The 20% was
-# measured against a five-workstream plan that knew three issues; the 100%
-# against a nine-workstream plan written the same week. Changing the
-# denominator changes the number, it does not change the lab. A combiner is
-# only ever compared at a fixed pair of components and the ranking can reverse
-# when you change the pair — same animal, different field. The headline row is
-# what gets screenshotted, so the caveat lives beside it and not in a report.
+# Both 100% figures are correct and they are not the same measurement: #22 and
+# #24 were not in the first denominator, and #16 and #19 have since closed.
+# A snapshot is only ever true on the day it is taken. Changing the denominator
+# changes the number, it does not change the lab. A combiner is only ever
+# compared at a fixed pair of components and the ranking can reverse when you
+# change the pair — same animal, different field. The headline row is what gets
+# screenshotted, so the caveat lives beside it and not in a report.
 #
 # Coverage is bookkeeping. It is not delivery and must not be counted as
 # velocity until #15 says otherwise.
@@ -133,13 +134,30 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 # tests/test_plan_toml.py::test_plan_coverage_against_snapshot and the
 # alignment ceremony reads the test output. The snapshot lives in that test and
 # is dated there.
-# Snapshot of open issues at merge. #19 (Firecrawl) is not in it.
+
+# --- delivered ------------------------------------------------------------
+# Merged work, kept here rather than in a report nobody maintains. Merged lines
+# are not the measure — see #15 — but the list should exist before somebody
+# asks what the lab did this quarter.
+#
+# | PR | What | Workstream |
+# |----|------|------------|
+# | #16 | Agnes-3.1-Pro as a first-class provider | WS-2 |
+# | #17 | provider budgets, timeouts, breakers, B-6 | WS-3 |
+# | #18 | plan rev 2 | WS-0 |
+# | #19 | Firecrawl as a first-class provider | WS-2 |
+# | #20 | Firecrawl supervised, registry table asserted | WS-6 |
+# | #23 | Agnes-3.1-Flash, declared provider boundary | WS-2 |
+#
+# Open findings against that list: #22, #5, #11, CSA-0001. Delivered and
+# assessed are two different columns and we currently have numbers in only one
+# of them.
 
 [[pull_request]]
 id = "this"
-title = "plan: workstreams for the fifteen open issues, coverage map, and WS-3 moved to amber"
+title = "plan: rev 4 — map #22 and #24, record #23 and #20 as delivered, WS-3 stays amber with a reason"
 author = "Scott Brennan"
 workstreams = ["WS-0", "WS-1", "WS-2", "WS-3", "WS-4", "WS-5", "WS-6", "WS-7", "WS-8"]
 merged = false
-revision = 3
-revision_note = "WS-2/WS-3 cycle broken (WS-2 depends_on empty), coverage snapshot split out of the file-only test, weekly report deleted and its caveat folded into this file, B-5 recorded in WS-3."
+revision = 4
+revision_note = "#22 mapped to WS-3, #24 to WS-7. WS-3 amber retained on the rev 3 red condition, with the reason written beside it. Delivered list added. Coverage caveat extended: two 100% figures, two denominators."
