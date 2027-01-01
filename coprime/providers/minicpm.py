@@ -17,7 +17,8 @@ from coprime.types import Observation
 
 FLAG = "minicpm_omni"
 
-# Modality tags we know how to hand to MiniCPM-o. Everything else rides as text.
+# Modality tags we know how to hand to MiniCPM-o. Everything else rides as text,
+# and the downgrade is instrumented rather than silent.
 OMNI_MODALITIES = frozenset({"image", "audio", "video", "speech", "text"})
 
 
@@ -37,10 +38,24 @@ def _endpoint() -> str | None:
 
 
 def _modality(observation: Observation) -> str:
+    """Resolve the modality tag we send upstream.
+
+    Anything outside `OMNI_MODALITIES` rides as text. That is a real downgrade and
+    it is a controlled variable (see #9), so it emits
+    `provider.minicpm.modality_downgrade` with the tag it came from.
+    """
+    declared = None
     for attr in ("modality", "kind", "type"):
         value = getattr(observation, attr, None)
-        if isinstance(value, str) and value.lower() in OMNI_MODALITIES:
-            return value.lower()
+        if isinstance(value, str) and value:
+            declared = value.lower()
+            if declared in OMNI_MODALITIES:
+                return declared
+    telemetry.event(
+        "provider.minicpm.modality_downgrade",
+        **{"from": declared or "unknown"},
+        to="text",
+    )
     return "text"
 
 

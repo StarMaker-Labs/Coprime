@@ -15,7 +15,7 @@ from coprime.router import OmniRouter
 from coprime.types import Observation
 
 router = OmniRouter(order=["minicpm-o", "local"])
-answer = router.route(Observation(value="what number is in this image"))
+answer = router.route(Observation(value=42))
 ```
 
 That is the whole thing. If MiniCPM-o cannot serve the observation the router logs
@@ -45,14 +45,28 @@ removing the module.
 
 ## Modalities
 
-| observation | modality | served by |
-| --- | --- | --- |
-| text | `text` | MiniCPM-o |
-| image | `image` | MiniCPM-o |
-| audio | `audio` | MiniCPM-o |
-| video | `video` | MiniCPM-o |
+| observation | modality tag | sent to MiniCPM-o as | downgrade event |
+| --- | --- | --- | --- |
+| text | `text` | `text` | — |
+| image | `image` | `image` | — |
+| audio | `audio` | `audio` | — |
+| video | `video` | `video` | — |
+| speech | `speech` | `speech` | — |
+| anything else (e.g. the default `integer`) | `integer` | `text` | `provider.minicpm.modality_downgrade` |
 
-Anything the router does not recognise rides as text.
+Anything the router does not recognise rides as text. That is a real downgrade and
+it is not silent: every one emits `provider.minicpm.modality_downgrade` with
+`from=<tag>` and `to="text"`.
+
+```json
+{"event": "provider.minicpm.modality_downgrade", "from": "integer", "to": "text"}
+```
+
+In practice every core-path observation downgrades, because `Observation` defaults
+to `modality="integer"`. The downgrade count is therefore a number worth watching:
+it is the difference between "the model disagreed" and "the model was never told
+what it was looking at", and it is the first controlled variable for #9, where a
+mis-tagged modality changes the answer.
 
 ## Failure behaviour
 
@@ -64,6 +78,18 @@ Anything the router does not recognise rides as text.
 
 Conformance does not depend on any of the above.
 
+## When `local` itself fails
+
+`route()` falls through on any provider failure — but not when the failing provider
+is `local`. The terminal provider's error is logged as `router.fallthrough` *and*
+re-raised chained, so you get the original exception instead of a bare `NoRoute`:
+
+- `NoRoute` → the chain completed, nothing was available
+- `NoRoute` with a `__cause__` → the canonical path raised
+
+This matters because all of our reference labels derive from the canonical path
+(#11). It should not be permitted to fail quietly.
+
 ## Tool calling
 
 `full_duplex` and `tools` are requested on every call. Agents can hand MiniCPM-o
@@ -72,5 +98,5 @@ MiniCPM-o that calls back into the router. See #2.
 
 ## Status
 
-Provider is wired. Eval coverage against the reference output lands in a
-follow-up. Docs are here, playground card is coming soon.
+Provider is wired. Eval coverage against the reference output lands in a follow-up
+once there is an endpoint to point at. Docs are here, playground card is coming soon.
