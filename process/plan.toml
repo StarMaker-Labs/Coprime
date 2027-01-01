@@ -3,7 +3,11 @@
 #
 # Every open issue maps to exactly one workstream via `issues`. If an issue
 # has no workstream it is not in the plan, and coverage measures that gap.
-# Updated by the alignment ceremony. Last updated 2027-01-01 (this PR).
+# Updated by the alignment ceremony. Last updated 2027-01-01, rev 2, after
+# Amanda Novak's review of this PR.
+#
+# Machine-checked by tests/test_plan_toml.py. Contract in prose, enforced by
+# test — the same shape Mark applied to ops/providers.toml in PR #17.
 
 [[workstream]]
 id = "WS-1"
@@ -33,17 +37,21 @@ goal = "Every boundary modelled"
 confidence = "amber"
 depends_on = ["WS-2"]
 issues = [5, 11]
-notes = "Moved red -> amber on 2027-01-01: #17 shipped budgets, timeouts, breakers, runbook and on-call. Two findings still open."
+notes = "Moved red -> amber 2027-01-01 on the strength of #17 (budgets, timeouts, breakers, runbook, on-call, B-6). Accepted by the lead, not imposed by the plan. Returns to red if tests/test_plan_toml.py is unfiled or unowned within two weeks, or if a provider lands with no ops/providers.toml entry and no [enablement] gate. B-5 (local, leetcode/ inputs, parser) is still the least assessed boundary in the model. Accepted until next review."
 
+# WS-4 depends on WS-1, WS-2 and WS-3. #14 (names above Ultra) is a pending
+# decision, not a dependency edge; it is tracked as a decision and deliberately
+# does not appear in depends_on. Rev 2: the previous self-reference was a
+# placeholder, and a placeholder is not a fix.
 [[workstream]]
 id = "WS-4"
 name = "Launch"
 lead = "Lauren"
 goal = "The moment"
 confidence = "green"
-depends_on = ["WS-1", "WS-2", "WS-3", "WS-4"]
+depends_on = ["WS-1", "WS-2", "WS-3"]
 issues = [6, 14]
-notes = "Dependency on itself is a placeholder for the naming decision in #14. To be corrected at alignment."
+notes = "Naming decision #14 pending. Carried as a decision, not as a graph edge."
 
 [[workstream]]
 id = "WS-5"
@@ -63,7 +71,7 @@ goal = "Capacity, supervision and drills are all written down before they are ne
 confidence = "green"
 depends_on = ["WS-2"]
 issues = [8]
-notes = "New 2027-01-01. Absorbs the ops work from #17. Drills and rehearsed emergencies belong here."
+notes = "New 2027-01-01. Absorbs the ops work from #17. Drills: the drill is WS-6, and a gap the drill discovers is a finding in WS-3. Both halves written down so the first drill is neither counted twice nor not at all. Open at steering: no dependency on WS-3, which supervises this surface."
 
 [[workstream]]
 id = "WS-7"
@@ -83,7 +91,7 @@ goal = "Findings become decisions, and decisions get written down"
 confidence = "amber"
 depends_on = ["WS-1"]
 issues = [1, 12]
-notes = "New 2027-01-01. Split from WS-1 so that work which cannot be estimated stops setting the release workstream's colour."
+notes = "New 2027-01-01. Split from WS-1 so that work which cannot be estimated stops setting the release workstream's colour. Reclassification, not a downgrade of the release."
 
 [[workstream]]
 id = "WS-0"
@@ -91,15 +99,18 @@ name = "Program Alignment"
 lead = "Scott"
 goal = "The plan and reality agree"
 confidence = "green"
-depends_on = ["WS-1", "WS-2", "WS-3", "WS-4", "WS-5", "WS-6", "WS-7", "WS-8"]
+depends_on = []
 issues = [4, 15]
-notes = "Cross-cutting. Added because splitting WS-5 through WS-8 opened gaps in the plan itself."
+notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per Amanda — a cross-cutting workstream that blocks is a cross-cutting workstream with a veto."
 
 # --- coverage -------------------------------------------------------------
 # 2027-01-01, before this PR: 3 of 15 open issues mapped (20%).
 # 2027-01-01, after this PR:  15 of 15 open issues mapped (100%).
-# Coverage is bookkeeping. It is not delivery and must not be counted as
-# velocity until #15 says otherwise.
+# Both numbers are correct and they are not the same measurement: the 20% was
+# measured against a five-workstream plan that knew three issues, the 100%
+# against a nine-workstream plan. Coverage is bookkeeping. It is not delivery
+# and must not be counted as velocity until #15 says otherwise.
+# Snapshot of open issues at merge. #19 (Firecrawl) is not in it.
 
 [[pull_request]]
 id = "this"
@@ -107,3 +118,5 @@ title = "plan: workstreams for the fifteen open issues, coverage map, and WS-3 m
 author = "Scott Brennan"
 workstreams = ["WS-0", "WS-1", "WS-2", "WS-3", "WS-4", "WS-5", "WS-6", "WS-7", "WS-8"]
 merged = false
+revision = 2
+revision_note = "WS-4 cycle broken, WS-0 inverted, tests/test_plan_toml.py filed, baseline note added to the coverage headline."
