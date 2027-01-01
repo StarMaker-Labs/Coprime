@@ -5,3 +5,4 @@ omni_router = true          # route inference through OmniRouter instead of call
 swarm = true                # let more than one agent deliberate
 test_time_compute = false   # honour `depth` > 1 in the reason stage
 kill_switch = false         # owner: Safety. Halts every answer. Do not enable casually.
+minicpm_omni = true         # MiniCPM-o 5.5 as an omni provider (vision/audio/video/speech). Falls through to `local` when unavailable.
