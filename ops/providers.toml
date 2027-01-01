@@ -184,6 +184,10 @@ backoff_base_ms = 50             # inherited shape. Unreachable while retries = 
 backoff_jitter = "full"
 shed_order = 90                  # sheds ahead of minicpm-o (80), behind local
 budget_error_rate = 0.05         # knowledge provider: a miss is a fallthrough, not an outage
+notes = """
+Never in the canonical path — the router falls through to `local` on any failure.
+Supervision here is about not silently burning scrape budget, not about the answer.
+"""
 
 [providers.firecrawl.shedding]
 max_inflight = 16                # scrapes are outbound HTTP; keep them bounded
@@ -203,11 +207,6 @@ Two things have to be true before this takes traffic: a key in the environment
 (available() returns False without one, so it is skipped silently) and this gate.
 The gate exists so that `enabled = true` is a decision and not an accident of a
 deploy manifest.
-"""
-
-notes = """
-Never in the canonical path — the router falls through to `local` on any failure.
-Supervision here is about not silently burning scrape budget, not about the answer.
 """
 
 # ---------------------------------------------------------------------------
