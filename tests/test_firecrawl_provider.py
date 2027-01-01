@@ -18,6 +18,7 @@ from coprime.providers.firecrawl import (
     FirecrawlProvider,
     FirecrawlUnavailable,
 )
+from coprime.router import NoRoute, OmniRouter
 from coprime.types import Observation
 
 
@@ -137,18 +138,15 @@ class TestRouterFallthrough:
     """A dead Firecrawl must never change the canonical answer. 🤝"""
 
     def test_unavailable_provider_is_skipped(self, monkeypatch):
-        from coprime.router import OmniRouter
-
         monkeypatch.delenv("FIRECRAWL_API_KEY")
         monkeypatch.delenv("COPRIME_FIRECRAWL_KEY", raising=False)
         router = OmniRouter(order=["firecrawl", "local"])
         assert "local" in router.order
-        # route() lands on local; nothing about firecrawl leaks into the result
-        assert isinstance(router.route(Observation({"url": "https://a.test"})), str)
+        # No key: firecrawl is skipped at route time and local answers. 42 is
+        # divisible by 3, so the reference answer is "Fizz".
+        assert router.route(Observation(42)) == "Fizz"
 
     def test_raising_provider_records_fallthrough(self, monkeypatch):
-        from coprime.router import OmniRouter
-
         def raise_http(request, timeout):
             raise urllib.error.HTTPError(request.full_url, 500, "boom", {}, None)
 
@@ -158,7 +156,13 @@ class TestRouterFallthrough:
             telemetry, "event", lambda name, **kw: events.append((name, kw))
         )
         router = OmniRouter(order=["firecrawl", "local"])
-        router.route(Observation({"url": "https://a.test"}))
+        # The chain falls through firecrawl (500) to local, and local realizes
+        # quantities — a URL payload is not a quantity, so the chain ends in
+        # NoRoute. What we assert is the firecrawl -> local fallthrough itself.
+        try:
+            router.route(Observation({"url": "https://a.test"}))
+        except NoRoute:
+            pass
         assert any(name == "router.fallthrough" for name, _ in events)
 
 
