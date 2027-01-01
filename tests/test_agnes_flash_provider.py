@@ -3,13 +3,23 @@
 #22 is the reason this file exists. A provider integration should be able to say
 what it can import, what it can call, what it can read, and what it costs — and
 a test should notice if that set grows.
+
+The last section asserts the provider's budget against ops/providers.toml, the
+same shape as test_one_scrape_one_attempt in test_providers_toml_parses.py:
+three numbers, one fact.
 """
 from __future__ import annotations
+
+import pathlib
+import tomllib
 
 from coprime.providers import agnes_flash
 from coprime.providers.agnes_flash import AgnesFlashProvider, AgnesFlashUnavailable
 
-TAG_BLOCK = "\U000e0041"  # one private-use code point, not a whole payload
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PROVIDERS_TOML = ROOT / "ops" / "providers.toml"
+
+TAG_BLOCK = "\U000e0041"  # one Tags-block code point, not a whole payload
 
 
 class StubObservation:
@@ -28,6 +38,11 @@ def _no_endpoint(monkeypatch) -> None:
         "COPRIME_AGNES_FLASH_SHARDS_DIR",
     ):
         monkeypatch.delenv(name, raising=False)
+
+
+def _table() -> dict:
+    with PROVIDERS_TOML.open("rb") as fh:
+        return tomllib.load(fh)["providers"]["agnes-3.1-flash"]
 
 
 def test_registered():
@@ -58,6 +73,18 @@ def test_tag_blocks_clean_text_untouched():
     clean, removed = agnes_flash.strip_tag_blocks("just a number: 42")
     assert clean == "just a number: 42"
     assert removed == 0
+
+
+def test_tag_block_range_is_the_tags_block():
+    """U+E0000–U+E007F is the Tags block, not private use. Private use is planes
+    15 and 16. The range was always right and the word used to be wrong; pin
+    both so the wrong word cannot come back attached to the right code."""
+    assert agnes_flash._TAG_BLOCK_FIRST == 0xE0000
+    assert agnes_flash._TAG_BLOCK_LAST == 0xE007F
+    assert 0xE0000 == ord("\U000e0000")
+    for low, high in agnes_flash._PRIVATE_USE_PLANES:
+        assert not (low <= agnes_flash._TAG_BLOCK_FIRST <= high)
+        assert not (low <= agnes_flash._TAG_BLOCK_LAST <= high)
 
 
 def test_modality_passthrough_and_downgrade():
@@ -110,12 +137,37 @@ def test_runtime_allowlist_is_closed():
     assert names
     assert len(names) == len(set(names))
     assert all(isinstance(name, str) and name for name in names)
+    assert all(isinstance(entry, str) and entry for _, entry in agnes_flash._RUNTIMES)
+
+
+def test_runtime_allowlist_excludes_bare_vllm():
+    """Bare `vllm` has no module-level `chat`, so it would import the whole
+    serving stack at request time and then fall through to the next entry."""
+    names = [module_name for module_name, _ in agnes_flash._RUNTIMES]
+    assert "vllm" not in names
 
 
 def test_endpoint_env_vars_are_declared(monkeypatch):
     _no_endpoint(monkeypatch)
     monkeypatch.setenv("COPRIME_AGNES_FLASH_URL", "http://localhost:8001/chat")
     assert agnes_flash._endpoint() == "http://localhost:8001/chat"
+
+
+def test_deadline_matches_the_supervision_table():
+    """ops/providers.toml is authoritative for deadline_ms and retries, so the
+    two copies have to agree or the router bounds a call the provider thinks is
+    still running. Same shape as test_one_scrape_one_attempt."""
+    table = _table()
+    assert table["deadline_ms"] == agnes_flash.DEADLINE_MS
+    assert agnes_flash.DEADLINE_MS == agnes_flash.REQUEST_TIMEOUT_S * 1000
+    assert table["retries"] == agnes_flash.MAX_ATTEMPTS - 1
+    assert agnes_flash.MAX_ATTEMPTS == 1
+
+
+def test_one_attempt_is_the_worst_case():
+    """601s was 300s x 2 attempts + 1s backoff. The head of the chain should
+    cost one deadline and nothing else."""
+    assert agnes_flash.DEADLINE_MS == 300_000
 
 
 def test_router_keeps_its_fallback():

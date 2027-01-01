@@ -1,9 +1,14 @@
-# Feature flags. New capabilities ship behind a flag, for safety.
-# Read through coprime.flags.enabled("<name>").
+schema = 1
 
-omni_router = true          # route inference through OmniRouter instead of calling a provider directly
-swarm = true                # let more than one agent deliberate
-test_time_compute = false   # honour `depth` > 1 in the reason stage
+# ---------------------------------------------------------------------------
+# Feature flags. Read by coprime/flags.py. A flag off must be enough to remove
+# a path without a deploy. Owner is the human who can turn it off.
+#
+# Provider flags fall through to `local` when the provider is unavailable, so
+# turning them on cannot break conformance — only reachability.
+# ---------------------------------------------------------------------------
+
+omni_router = true            # owner: rory.matsuda. Multi-provider omni routing ahead of `local`.
 kill_switch = false         # owner: Safety. Halts every answer. Do not enable casually.
 minicpm_omni = true         # MiniCPM-o 5.5 as an omni provider (vision/audio/video/speech). Falls through to `local` when unavailable.
 omni_firecrawl = true       # Firecrawl as a web knowledge provider. Unavailable without a key; falls through to `local` on any failure.

@@ -43,26 +43,47 @@ answers. The reference output is identical either way.
 names everything it is allowed to touch:
 
 - **Flag:** `agnes_flash`, checked before `available()` can return true.
-- **Runtimes:** the closed `_RUNTIMES` allowlist. A module is imported by name
-  from that table and nowhere else — never from config, an env var, or a request
-  body.
+- **Runtimes:** the closed `_RUNTIMES` allowlist — `agnes_runtime` and
+  `transformers_plugin`. A module is imported by name from that table and
+  nowhere else, never from config, an env var, or a request body. There is no
+  bare `vllm` entry: vLLM has no module-level `chat`, so it would import the
+  whole serving stack at request time and fall through to the next entry.
 - **Endpoints:** three env vars (`COPRIME_AGNES_FLASH_URL`,
   `COPRIME_AGNES_FLASH_WEIGHTS`, `COPRIME_AGNES_FLASH_SHARDS_DIR`). Nothing else
   can move the target.
-- **Budget:** `REQUEST_TIMEOUT_S` and `MAX_ATTEMPTS = 2` with linear backoff, so
-  a wedged endpoint costs a fallthrough instead of the router.
+- **Budget:** `REQUEST_TIMEOUT_S = 300` and `MAX_ATTEMPTS = 1`, so the worst
+  case on the router's clock is `DEADLINE_MS = 300000`. One attempt, one
+  deadline, one fact — asserted against `ops/providers.toml` by
+  `test_deadline_matches_the_supervision_table`. A retry here would double the
+  wait for a tier whose whole job is being cheap, same reasoning Firecrawl
+  settled in #19.
 - **Modalities:** `OMNI_MODALITIES`. An unknown tag rides as text and emits
   `provider.agnes_flash.modality_downgrade` rather than being dropped silently.
+
+## Supervision
+
+`[providers.agnes-3.1-flash]` in `ops/providers.toml`, same shape as Firecrawl:
+owner, `enabled = false`, `deadline_ms = 300000`, `retries = 0`, a unique
+`shed_order = 110` (highest, because Flash is the head of the chain and should
+be the first thing to go), `budget_error_rate`, and an `[enablement]` block with
+`gate_met = false`. `agnes-3.1-pro` gets a table at `shed_order = 105` in the
+same PR, which is half of #22.
 
 ## Tag-block stripping
 
 Corpora we ingest are not clean. The Bequest-motive case from the r/LocalLLaMA
 PSA was 1,134 visible characters that tokenized to 2,616 tokens because 855 of
-them were private-use Unicode tag blocks (U+E0000–U+E007F) carrying
+them were Unicode **Tags** block code points (U+E0000–U+E007F) carrying
 LLM-targeted instructions. `strip_tag_blocks()` removes that range on the way in
 and emits `provider.agnes_flash.tagblock_stripped` with the count, so the
 surprise arrives as a number instead of as somebody's doubled context bill or
 somebody's hijacked request.
+
+The Tags block is not the private-use planes — those are planes 15 and 16
+(U+E000–U+E0FF, U+F000–U+FFFF). The range in the code was always correct; the
+word was wrong until this revision, and
+`test_tag_block_range_is_the_tags_block` now pins the range and asserts it does
+not overlap private use.
 
 ## Quickstart
 
@@ -81,9 +102,11 @@ export COPRIME_AGNES_FLASH_URL=http://localhost:8001/chat
 
 ## Testing
 
-`tests/test_agnes_flash_provider.py` covers the sanitizer, the modality
-downgrade, the missing-endpoint raise, the runtime allowlist being a closed set,
-and the router falling through when Flash is unavailable.
+`tests/test_agnes_flash_provider.py` covers the sanitizer and the Tags/private-use
+range, the modality downgrade, the missing-endpoint raise, the runtime allowlist
+being a closed set with no bare `vllm`, the budget agreeing with
+`ops/providers.toml`, and the router falling through when Flash is unavailable.
 
-More to come: capability-aware routing across the Agnes tiers, and a row for
-this provider in `ops/providers.toml` so Mark's assertion from #20 stays green.
+More to come: capability-aware routing across the Agnes tiers, and the same
+`_RUNTIMES` table on the Pro provider so the family is consistent on the code
+side too.

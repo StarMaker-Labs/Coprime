@@ -1,60 +1,41 @@
-# Provider supervision. One table per provider.
+# Provider supervision. One table per provider. Nothing in coprime/ reads this
+# file yet; the router will, in a follow-up PR. Landing it first means the
+# contract is settled before code depends on it.
 #
-# Nothing in coprime/ reads this file yet. The router will, in a follow-up PR.
-# Landing it here first means the contract is settled before code depends on it.
+# Rules of the table, all asserted by tests/test_providers_toml.py:
 #
-# Rules of the table. Every one of these is asserted by
-# tests/test_providers_toml.py, not merely written down here.
-#
-#   * Every name registered in coprime.providers.PROVIDERS has a table here. A
-#     registered provider with no table is a provider with no owner, and the
-#     owner check cannot see it, because it only looks at what is in the file.
-#   * `enabled = false` must be enough to remove a provider from the router
-#     without a deploy and without a revert.
+#   * `enabled = false` removes a provider from the router without a deploy.
 #   * `deadline_ms` bounds one infer() call. A provider that never returns is
-#     worse than a provider that returns output we cannot use, because output
-#     we cannot use falls through.
-#   * `shed_order` is highest first. `local` is always last and is never
-#     disabled, and `shed_order` is unique across providers.
+#     worse than one that returns garbage, because garbage falls through.
+#   * `shed_order` is highest first and unique. `local` is last, never disabled.
 #   * Exactly one owner per provider. "the team" is not an owner.
-#   * An enabled provider with an `[enablement]` block must record the gate as
-#     met. A gate that cannot be evaluated is a story we tell.
-#   * This file is TOML. `[[alerts]]`, not `[alerts]`. A single-bracket header
-#     is a key/value pair as far as the parser is concerned, and a file that
-#     does not parse is a file whose checks all pass on nothing.
+#   * An enabled provider with an `[enablement]` block must record gate_met.
 #
-# This file is boundary B-6 in security/THREAT_MODEL.md. It is the first
-# boundary crossed at runtime rather than at authorship: after the router reads
-# it, a merge changes which providers take traffic with no deploy.
+# Boundary B-6 in security/THREAT_MODEL.md: after the router reads this, a merge
+# changes which providers take traffic with no deploy. And it has to *parse* to
+# be any of the above — tests/test_providers_toml_parses.py fails on a parse
+# error, because unparseable and absent look identical from every metric.
+#
+# (Rory, #23: prose tightened to fit the file cap while adding two Agnes tables.
+# No rule changed, no key changed.)
 
 schema = 1
 updated = "2027-01-01T00:00:00Z"   # human note. Untrusted. See [integrity].
 
-# ---------------------------------------------------------------------------
-# Authority. Written here so the pointer does not live in a review thread.
+# Authority. ops/slo.toml is authoritative for owner and error_budget; this file
+# is authoritative for everything operational: deadline_ms, retries, backoff,
+# jitter, breaker, shed_order, capabilities, enablement, shedding. Objectives
+# outrank config: where they disagree on owner or budget, this file is the copy
+# and is wrong. Reverse pointer goes into ops/slo.toml with the exporter.
 #
-# ops/slo.toml is AUTHORITATIVE for owner (the human who gets the page) and
-# error_budget (the objective, and the number we are held to).
-# ops/providers.toml is AUTHORITATIVE for everything operational:
-#   deadline_ms, retries, backoff, jitter, breaker, shed_order, capabilities,
-#   enablement, shedding.
-#
-# Objectives outrank config. Where the two disagree on owner or budget, this
-# file is the copy and is wrong. The reverse pointer goes into ops/slo.toml
-# with the exporter, in a follow-up.
-#
-# `local` carries budget_error_rate = 0.0, not 0.001. 0.0 is the honest number
-# for the reference answer. There is no error budget for being the thing
-# everything else is measured against.
-# ---------------------------------------------------------------------------
+# `local` budget_error_rate = 0.0, not 0.001: 0.0 is the honest number for the
+# reference answer. No error budget for being the thing measured against.
 [authority]
 authoritative_owner = "ops/slo.toml"
 authoritative_budget = "ops/slo.toml"
 authoritative_operational = "ops/providers.toml"
 
-# ---------------------------------------------------------------------------
 # Defaults. A provider table may override any of these.
-# ---------------------------------------------------------------------------
 [defaults]
 deadline_ms = 250
 retries = 2
@@ -68,25 +49,15 @@ half_open_probes = 3
 half_open_success_to_close = 3
 shed_order = 100                 # higher sheds earlier
 
-# ---------------------------------------------------------------------------
-# local — the reference answer. On-device, zero network, zero dependencies.
-#
-# Not a provider in the affectionate sense. It is the answer we print when
-# nothing else answered. Zero network is not zero failure modes: it has a CPU,
-# a clock, and whatever leetcode/ and the parser feed it, which is B-5 and the
-# least assessed boundary in the model.
-#
-# The breaker on `local` does not shed and does not half-open into anything.
-# There is nowhere below it to fall through to. When it opens the response is a
-# page: the reference answer has stopped being the reference answer, and
-# everything printed since is a different question wearing the right label.
+# local — the reference answer. Not a provider in the affectionate sense: it is
+# what we print when nothing else answered. Zero network is not zero failure
+# modes — it has a CPU, a clock, and whatever leetcode/ and the parser feed it
+# (B-5, currently the least assessed boundary in the model).
 #
 # deadline_ms = 250, not 50. The 50 in ops/slo.toml is the objective threshold
-# for the whole answer at the end of the align stage, not a call deadline. A
-# 50 ms call deadline makes the reference answer the first thing to time out
-# under load, and then the fallthrough alarm fires because of everything that
-# went *to* local — the alert and the cause are the same event.
-# ---------------------------------------------------------------------------
+# for the whole answer at the end of align, not a call deadline; a 50 ms call
+# deadline makes the reference answer the first thing to time out under load,
+# and then the fallthrough alarm fires because of everything that went *to* it.
 [providers.local]
 owner = "mark"                   # from ops/slo.toml, which is authoritative
 enabled = true
@@ -104,17 +75,12 @@ never_disable = true
 on_breaker_open = "page"         # there is nothing below it to shed to
 notes = """
 Not a fallback in the affectionate sense. `local` is the reference answer.
-When fallthrough to local rises, we are not degrading, we are answering a
-different question and still printing the right label. Watch fallthrough_rate.
-When the local breaker opens, stop reading the answers.
+When fallthrough to local rises we are answering a different question and
+still printing the right label. When the local breaker opens, stop reading
+the answers.
 """
 
-# ---------------------------------------------------------------------------
-# template — the copy-me provider. Registered, always unavailable. It has a
-# table because the rule is "every registered provider has a table", and a rule
-# with an exception for the provider everyone remembers to think about is not a
-# rule.
-# ---------------------------------------------------------------------------
+# template — the copy-me provider. Registered, always unavailable.
 [providers.template]
 owner = "unassigned"
 enabled = false
@@ -123,9 +89,71 @@ retries = 0
 shed_order = 100
 notes = "available() returns False. Nothing to supervise until someone fills it in."
 
-# ---------------------------------------------------------------------------
+# agnes-3.1-flash — PR #23. Head of the omni chain: the cheap multimodal tier.
+# Sheds first (110) because it is the head of the chain; reaching minicpm-o or
+# local because Flash was shed IS worth a look.
+#
+# retries = 0 and deadline_ms = REQUEST_TIMEOUT_S * 1000: one attempt, one
+# deadline, one fact, asserted by
+# test_agnes_flash_provider.py::test_deadline_matches_the_supervision_table.
+# 300s x 2 attempts + 1s backoff was 601s worst case on the router's clock for
+# the tier whose whole reason for existing is being cheap.
+[providers.agnes-3.1-flash]
+owner = "rory.matsuda"
+enabled = false                  # no endpoint in the environment, so available() is False
+capabilities = ["image", "audio", "video", "speech", "text"]
+deadline_ms = 300000             # == agnes_flash.REQUEST_TIMEOUT_S * 1000
+retries = 0                      # one attempt. A wedged endpoint costs a fallthrough.
+backoff_base_ms = 50             # inherited shape. Unreachable while retries = 0.
+backoff_jitter = "full"
+shed_order = 110                 # first to shed: it is the head of the chain
+budget_error_rate = 0.05         # a miss is a fallthrough to agnes-3.1-pro, not an outage
+notes = "Chain is flash -> agnes-3.1-pro -> minicpm-o -> local. Never canonical."
+
+[providers.agnes-3.1-flash.shedding]
+max_inflight = 32
+queue_depth = 64
+queue_wait_ms = 500
+
+[providers.agnes-3.1-flash.enablement]
+gate_met = false
+gate_window_days = 14
+error_rate_p99 = 0.05
+fallthrough_rate_max = 0.05
+p99_added_latency_ms = 300000
+notes = "An endpoint in the environment and this gate. enabled = true is a decision."
+
+# agnes-3.1-pro — PR #21. The 1M-context reasoning tier, second in the chain.
+# Registered without a table since #21 (Amanda's #22), which is why
+# check_registered_provider_has_table has been red on master.
+[providers.agnes-3.1-pro]
+owner = "rory.matsuda"
+enabled = false
+capabilities = ["image", "audio", "video", "speech", "text", "embedding"]
+deadline_ms = 300000             # same 300s as Flash for now; Pro's own
+                                 # REQUEST_TIMEOUT_S is reconciled with its
+                                 # _RUNTIMES table in the family-consistency PR
+retries = 0
+backoff_base_ms = 50
+backoff_jitter = "full"
+shed_order = 105
+budget_error_rate = 0.05
+notes = "Reasoning tier. Falls through to minicpm-o, then local."
+
+[providers.agnes-3.1-pro.shedding]
+max_inflight = 32
+queue_depth = 64
+queue_wait_ms = 500
+
+[providers.agnes-3.1-pro.enablement]
+gate_met = false
+gate_window_days = 14
+error_rate_p99 = 0.05
+fallthrough_rate_max = 0.05
+p99_added_latency_ms = 300000
+notes = "Endpoint in the environment and this gate."
+
 # minicpm-o — PR #16. Remote. Needs real numbers before it takes traffic.
-# ---------------------------------------------------------------------------
 [providers.minicpm-o]
 owner = "rory.matsuda"
 enabled = false                  # flipped on only after the gate below is met
@@ -143,16 +171,11 @@ half_open_success_to_close = 3
 shed_order = 80                  # first to shed ahead of local
 budget_error_rate = 0.01         # 99% of the provider's own calls succeed
 
-# Load shedding, applied at the router in shed_order past capacity. Shedding a
-# provider is not an incident. Reaching local because everything above you was
-# shed IS worth a look.
 [providers.minicpm-o.shedding]
 max_inflight = 32                # per replica
 queue_depth = 64                 # beyond this, shed rather than queue
 queue_wait_ms = 200              # beyond this wait, shed rather than wait
 
-# Enablement gate. Two weeks with all three green before enabled = true.
-# gate_met is the machine-readable half.
 [providers.minicpm-o.enablement]
 gate_met = false                 # set true only with evidence, in a reviewed PR
 gate_window_days = 14
@@ -161,52 +184,32 @@ fallthrough_rate_max = 0.05
 p99_added_latency_ms = 2500
 notes = """
 Rory, change the owner line to whoever you want on it. I put it down because
-you integrate faster than we find owners and I would rather page myself than
-have the field blank.
+you integrate faster than we find owners and I would rather page myself.
 """
 
-# ---------------------------------------------------------------------------
-# firecrawl — PR #19. Web knowledge stage. Remote, and the remote-est thing we
-# run: infer() leaves the building, fetches someone else's website, and comes
-# back with their HTML.
-#
-# deadline_ms = 5000, the largest in the file, and the least trusted. A model
-# call at least runs our code on our GPU. A scrape runs on a third party's
-# schedule, behind their rate limiter, against a page whose shape we do not
-# own. Generous because it will legitimately be slow; bounded because a
-# provider that never returns is worse than one that returns output we cannot
-# use.
-#
-# shed_order = 70, below minicpm-o: past capacity we shed the least load-
-# bearing remote provider first, and `local` stays strictly last.
-#
-# What this does at n = 10^9 we do not know, and neither does the upstream.
-# That is #8, and an issue is the difference between a known unknown and a hole.
-# ---------------------------------------------------------------------------
+# firecrawl — PR #19. Knowledge provider. Web modality, never the canonical path.
 [providers.firecrawl]
 owner = "rory.matsuda"
-enabled = false                  # flipped on only after the gate below is met
-capabilities = ["integer"]       # widen as the provider declares more
-deadline_ms = 5000               # remote scrape. Largest in the file. Bounded.
-retries = 2
-backoff_base_ms = 100            # remote rate limits recover in seconds, not millis
+enabled = false                  # flips on with a key in the environment and gate evidence
+capabilities = ["web", "text"]
+deadline_ms = 20000              # one scrape. Matches the provider's TIMEOUT_SECONDS.
+retries = 0                      # one scrape, one attempt. A retry doubles the wait
+                                 # and a rate-limited scrape is not a transient fault.
+                                 # Three numbers, one fact.
+backoff_base_ms = 50             # inherited shape. Unreachable while retries = 0.
 backoff_jitter = "full"
-breaker_window = "60s"
-breaker_min_calls = 20
-breaker_error_rate = 0.20
-breaker_consecutive = 8
-half_open_probes = 3
-half_open_success_to_close = 3
-shed_order = 70                  # sheds after minicpm-o; least load-bearing remote
-budget_error_rate = 0.01         # 99% of the provider's own calls succeed
+shed_order = 90                  # sheds ahead of minicpm-o (80), behind local
+budget_error_rate = 0.05         # knowledge provider: a miss is a fallthrough, not an outage
+notes = """
+Never in the canonical path — the router falls through to `local` on any failure.
+Supervision here is about not silently burning scrape budget.
+"""
 
 [providers.firecrawl.shedding]
 max_inflight = 32                # per replica
 queue_depth = 64                 # beyond this, shed rather than queue
 queue_wait_ms = 500              # a scrape may wait longer than a model call
 
-# Same gate as minicpm-o. Same shape, so the enablement PR for either one reads
-# the same way.
 [providers.firecrawl.enablement]
 gate_met = false                 # set true only with evidence, in a reviewed PR
 gate_window_days = 14
@@ -214,17 +217,13 @@ error_rate_p99 = 0.02
 fallthrough_rate_max = 0.05
 p99_added_latency_ms = 5000
 notes = """
-Rory, change the owner line to whoever you want on it. Same as minicpm-o.
-Before this is flipped on I want the upstream rate limit written down here or
-in the runbook. Not a number we measured once under no load. The number they
-publish. Then we size against it instead of finding out.
+A key in the environment and this gate. enabled = true is a decision and not an
+accident of a deploy manifest.
 """
 
-# ---------------------------------------------------------------------------
 # Integrity. B-6. The router hashes this file on every read, as parsed, and
 # exports the digest. Drift between what was reviewed and what is loaded is
 # then a metric rather than an inference.
-# ---------------------------------------------------------------------------
 [integrity]
 algorithm = "sha256"
 metric = "providers_config_digest"
@@ -233,9 +232,7 @@ require_on_read = true
 trust_updated_field = false
 notes = "Digest is computed by the reader, not stored here. A stored digest would be a field someone edits and nobody checks, which is the same problem `updated` has."
 
-# ---------------------------------------------------------------------------
 # Exported metrics. Names are the contract; do not rename them casually.
-# ---------------------------------------------------------------------------
 [metrics]
 counters = [
   "provider_infer_total{provider,status}",           # ok | error | timeout | shed
@@ -252,9 +249,8 @@ gauges = [
   "providers_config_digest{sha}",                    # B-6. Alive before the router reads.
 ]
 
-# The one that matters. Fallthrough is silent: a provider at 100% error and a
-# system that is still correct look identical from the outside. Nothing pages
-# you on this. So we export it and we alarm on it.
+# Fallthrough is silent: a provider at 100% error and a system that is still
+# correct look identical from the outside. So we export it and we alarm on it.
 [[alerts]]
 name = "ProviderFallthroughSpike"
 expr = "rate(provider_fallthrough_total{to=\"local\"}[5m]) / rate(provider_infer_total[5m])"

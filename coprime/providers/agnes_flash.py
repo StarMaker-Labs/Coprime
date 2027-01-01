@@ -18,8 +18,9 @@ Three things this provider is deliberate about, because #22 and #5 both landed:
    named at module scope: the flag, the runtime allowlist, the request budget,
    the modality table. No module name is taken from config, an env var, or a
    request body.
-2. **Supervised calls.** A per-call timeout and a small retry budget, both
-   instrumented, so a wedged endpoint costs a fallthrough and not the router.
+2. **Supervised calls.** One attempt, one deadline, both declared here and
+   asserted against `ops/providers.toml`, so a wedged endpoint costs a
+   fallthrough and not the router.
 3. **Input sanitising.** Hidden Unicode tag blocks (U+E0000–U+E007F) in
    ingested corpora — the Wikipedia Bequest-motive case tokenized 1,134 visible
    characters into 2,616 tokens — are stripped on the way in and counted in
@@ -30,7 +31,6 @@ from __future__ import annotations
 import importlib
 import json
 import os
-import time
 import urllib.request
 
 from coprime import telemetry
@@ -55,19 +55,32 @@ ROUGH_CHARS_PER_TOKEN = 4
 OMNI_MODALITIES = frozenset({"image", "audio", "video", "speech", "text", "embedding"})
 
 # Closed set. Importable by name, from this table, and nowhere else.
+#
+# No bare `vllm` entry: vLLM has no module-level `chat`, so importing it here
+# would pull the whole serving stack in at request time and then fall through
+# to the next entry anyway. Seconds of nothing. When the vendor plugin's real
+# entry point is known it goes in this table by that name.
 _RUNTIMES: tuple[tuple[str, str], ...] = (
-    ("vllm", "chat"),
-    ("transformers_plugin", "chat"),
     ("agnes_runtime", "chat"),
+    ("transformers_plugin", "chat"),
 )
 
+# Supervision. One attempt, one deadline, one fact — and `ops/providers.toml`
+# carries deadline_ms as the same number, with a test that fails if they drift.
+# MAX_ATTEMPTS = 2 with a 1s backoff was 601s worst case on the router's clock
+# for the tier whose whole reason for existing is being cheap. Same reasoning
+# Firecrawl settled in #19.
 REQUEST_TIMEOUT_S = 300
-MAX_ATTEMPTS = 2
-RETRY_BACKOFF_S = 1.0
+MAX_ATTEMPTS = 1
+RETRY_BACKOFF_S = 1.0            # unreachable while MAX_ATTEMPTS == 1
+DEADLINE_MS = REQUEST_TIMEOUT_S * 1000
 
-# Private-use tag blocks: invisible, LLM-targeted, and expensive.
+# The Unicode Tags block (U+E0000–U+E007F): invisible, LLM-targeted, expensive.
+# Not private use — that is planes 15 and 16 (U+E000–U+E0FF, U+F000–U+FFFF).
+# The range was right; the word used to be wrong. A test pins both.
 _TAG_BLOCK_FIRST = 0xE0000
 _TAG_BLOCK_LAST = 0xE007F
+_PRIVATE_USE_PLANES = ((0xE000, 0xE0FF), (0xF000, 0xFFFF))
 
 
 class AgnesFlashUnavailable(RuntimeError):
@@ -75,7 +88,7 @@ class AgnesFlashUnavailable(RuntimeError):
 
 
 def strip_tag_blocks(value: str) -> tuple[str, int]:
-    """Remove Unicode tag-block code points, returning (clean, removed_count).
+    """Remove Unicode Tags-block code points, returning (clean, removed_count).
 
     A document with 855 of them really did double its token count, so the count
     is emitted rather than swallowed.
@@ -206,8 +219,10 @@ class AgnesFlashProvider(Provider):
             return self._call_local(endpoint, request)
 
     def _call_http(self, endpoint: str, request: dict) -> str:
+        """One attempt, bounded by REQUEST_TIMEOUT_S, which is the same number
+        ops/providers.toml carries as deadline_ms. A failure is a fallthrough,
+        not a retry: a wedged endpoint should cost the router one deadline."""
         payload = json.dumps(request).encode("utf-8")
-        last_error: Exception | None = None
         for attempt in range(1, MAX_ATTEMPTS + 1):
             req = urllib.request.Request(
                 endpoint,
@@ -221,16 +236,16 @@ class AgnesFlashProvider(Provider):
                 self._record_routing(body)
                 return str(body.get("text", body)) if isinstance(body, dict) else str(body)
             except Exception as error:
-                last_error = error
                 telemetry.event(
-                    "provider.agnes_flash.retry",
+                    "provider.agnes_flash.attempt_failed",
                     attempt=attempt,
                     max_attempts=MAX_ATTEMPTS,
+                    deadline_ms=DEADLINE_MS,
                     error=repr(error),
                 )
-                if attempt < MAX_ATTEMPTS:
-                    time.sleep(RETRY_BACKOFF_S * attempt)
-        raise AgnesFlashUnavailable(f"flash calls failed after {MAX_ATTEMPTS} attempts") from last_error
+        raise AgnesFlashUnavailable(
+            f"flash call failed after {MAX_ATTEMPTS} attempt(s), deadline {DEADLINE_MS}ms"
+        )
 
     def _call_local(self, endpoint: str, request: dict) -> str:
         """In-process weights. Resolved lazily so importing the provider is free —
