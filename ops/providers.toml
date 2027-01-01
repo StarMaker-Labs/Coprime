@@ -13,8 +13,9 @@
 #
 # Boundary B-6 in security/THREAT_MODEL.md: after the router reads this, a merge
 # changes which providers take traffic with no deploy. And it has to *parse* to
-# be any of the above — tests/test_providers_toml_parses.py fails on a parse
-# error, because unparseable and absent look identical from every metric.
+# be any of the above — tests/test_providers_toml.py parses once, up front, and
+# raises on a decode error, because unparseable and absent look identical from
+# every metric.
 #
 # (Rory, #23 rev 2: prose was tightened in rev 1 to fit the file cap while
 # adding two Agnes tables. The cap did not actually bind, so the `local` notes
@@ -189,6 +190,8 @@ you integrate faster than we find owners and I would rather page myself.
 """
 
 # firecrawl — PR #19. Knowledge provider. Web modality, never the canonical path.
+# retries, deadline_ms, gate_window_days and its position ahead of `local` are
+# asserted by check_firecrawl_budget.
 [providers.firecrawl]
 owner = "rory.matsuda"
 enabled = false                  # flips on with a key in the environment and gate evidence
