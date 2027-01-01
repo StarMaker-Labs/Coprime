@@ -1,0 +1,149 @@
+# Provider supervision. One table per registered provider.
+#
+# Nothing in coprime/ reads this file yet. The router will, in a follow-up PR.
+# Landing it here first means the contract is settled before code depends on it.
+#
+# Rules of the table:
+#   * `enabled = false` must be enough to remove a provider from the router
+#     without a deploy and without a revert.
+#   * `deadline_ms` bounds one infer() call. A provider that never returns is
+#     worse than a provider that returns garbage, because garbage falls through.
+#   * `shed_order` is highest first. `local` is always last. `local` is never
+#     disabled. It is zero-network and has no failure mode we can reach.
+#   * Every provider has exactly one owner. "the team" is not an owner.
+
+schema = 1
+updated = "2027-01-01T00:00:00Z"
+
+# ---------------------------------------------------------------------------
+# Defaults. A provider table may override any of these.
+# ---------------------------------------------------------------------------
+[defaults]
+deadline_ms = 250
+retries = 2
+backoff_base_ms = 20
+backoff_jitter = "full"          # sleep = rand(0, base * 2^attempt)
+breaker_window = "60s"
+breaker_min_calls = 20
+breaker_error_rate = 0.20        # open when rate > this over the window
+breaker_consecutive = 8          # or open on this many in a row
+half_open_probes = 3
+half_open_success_to_close = 3
+shed_order = 100                 # higher sheds earlier
+
+# ---------------------------------------------------------------------------
+# local — the reference answer. On-device, zero network, zero dependencies.
+# ---------------------------------------------------------------------------
+[providers.local]
+owner = "mark.jansen"
+enabled = true
+capabilities = ["integer"]
+deadline_ms = 50                 # pure CPU. If this is 50ms we are already wrong.
+retries = 0                      # deterministic. Retrying a deterministic failure is noise.
+breaker_window = "60s"
+breaker_min_calls = 5
+breaker_consecutive = 3
+half_open_probes = 1
+half_open_success_to_close = 1
+shed_order = 1                   # last to go, never disabled
+budget_error_rate = 0.001        # 99.9%. This is the floor the rest is measured against.
+notes = """
+Not a fallback in the affectionate sense. `local` is the reference answer.
+When fallthrough to local rises, we are not degrading, we are answering a
+different question and still printing the right label. Watch fallthrough_rate.
+"""
+
+# ---------------------------------------------------------------------------
+# template — the copy-me provider. Registered, always unavailable.
+# ---------------------------------------------------------------------------
+[providers.template]
+owner = "unassigned"
+enabled = true
+capabilities = ["integer"]
+retries = 0
+shed_order = 100
+notes = "available() returns False. Nothing to supervise until someone fills it in."
+
+# ---------------------------------------------------------------------------
+# minicpm-o — PR #16. Remote. Needs real numbers before it takes traffic.
+# ---------------------------------------------------------------------------
+[providers.minicpm-o]
+owner = "rory.matsuda"
+enabled = false                  # flipped on only after the two weeks below
+ capabilities_placeholder = "see PR #16"
+capabilities = ["integer"]       # widen as the provider declares more
+
+deadline_ms = 2500               # remote call. Generous. Still bounded.
+retries = 2
+backoff_base_ms = 50
+backoff_jitter = "full"
+
+breaker_window = "60s"
+breaker_min_calls = 20
+breaker_error_rate = 0.20
+breaker_consecutive = 8
+half_open_probes = 3
+half_open_success_to_close = 3
+
+shed_order = 80                  # first to shed ahead of local
+budget_error_rate = 0.01         # 99% of the provider's own calls succeed
+
+# Load shedding. Applied at the router, in shed_order, when we are past capacity.
+# Shedding a provider is not an incident. Reaching local because everything
+# above you was shed IS worth a look.
+[providers.minicpm-o.shedding]
+max_inflight = 32                # per replica
+queue_depth = 64                 # beyond this, shed rather than queue
+queue_wait_ms = 200              # beyond this wait, shed rather than wait
+
+# Enablement gate. Two weeks with all three green before enabled = true.
+[providers.minicpm-o.enablement]
+error_rate_p99 = 0.02
+fallthrough_rate_max = 0.05
+p99_added_latency_ms = 2500
+notes = """
+Rory, change the owner line to whoever you want on it. I put it down because
+you integrate faster than we find owners and I would rather page myself than
+have the field blank.
+"""
+
+# ---------------------------------------------------------------------------
+# Exported metrics. Names are the contract; do not rename them casually.
+# ---------------------------------------------------------------------------
+[metrics]
+counters = [
+  "provider_infer_total{provider,status}",           # ok | error | timeout | shed
+  "provider_fallthrough_total{from,to}",
+  "provider_breaker_state{provider}",                # 0 closed 1 open 2 half-open
+]
+histograms = [
+  "provider_infer_seconds{provider,quantile}",
+  "provider_queue_seconds{provider,quantile}",
+]
+gauges = [
+  "provider_inflight{provider}",
+  "provider_available{provider}",                    # 1 when available() is True
+]
+
+# The one that matters. Fallthrough is silent: a provider at 100% error and a
+# system that is still correct look identical from the outside. Nothing pages
+# you on this. So we export it and we alarm on it.
+[alerts]
+- name: ProviderFallthroughSpike
+  expr: rate(provider_fallthrough_total{to="local"}[5m]) / rate(provider_infer_total[5m])
+  above: 0.05
+  for: 10m
+  severity: page
+  runbook: ops/runbooks/provider-fallthrough.md
+
+- name: ProviderBreakerOpen
+  expr: provider_breaker_state == 1
+  for: 2m
+  severity: ticket
+  runbook: ops/runbooks/provider-fallthrough.md#breaker-stuck-open
+
+- name: ProviderUnavailable
+  expr: provider_available == 0
+  for: 15m
+  severity: ticket
+  notes: A provider saying "not ready" for a quarter of an hour is a question for its owner.
