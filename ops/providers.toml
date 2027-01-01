@@ -16,8 +16,9 @@
 # be any of the above — tests/test_providers_toml_parses.py fails on a parse
 # error, because unparseable and absent look identical from every metric.
 #
-# (Rory, #23: prose tightened to fit the file cap while adding two Agnes tables.
-# No rule changed, no key changed.)
+# (Rory, #23 rev 2: prose was tightened in rev 1 to fit the file cap while
+# adding two Agnes tables. The cap did not actually bind, so the `local` notes
+# line is restored to its full form. No rule changed, no key changed.)
 
 schema = 1
 updated = "2027-01-01T00:00:00Z"   # human note. Untrusted. See [integrity].
@@ -75,9 +76,9 @@ never_disable = true
 on_breaker_open = "page"         # there is nothing below it to shed to
 notes = """
 Not a fallback in the affectionate sense. `local` is the reference answer.
-When fallthrough to local rises we are answering a different question and
-still printing the right label. When the local breaker opens, stop reading
-the answers.
+When fallthrough to local rises, we are not degrading — we are answering a
+different question and still printing the right label. When the local breaker
+opens, stop reading the answers.
 """
 
 # template — the copy-me provider. Registered, always unavailable.
