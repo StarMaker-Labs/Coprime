@@ -29,14 +29,25 @@ providers = ["firecrawl", "minicpm-o", "local"]
 | `COPRIME_FIRECRAWL_KEY` | Same key, lab-prefixed | — |
 | `COPRIME_FIRECRAWL_ENDPOINT` | Base URL, for self-hosted Firecrawl | `https://api.firecrawl.dev/v1` |
 
+That is the entire surface. Exactly one variable can set the endpoint and exactly
+two can set the key, and each has a single reader in the module: `_endpoint()` and
+`_api_key()`. Nothing else in the process is consulted.
+
+This is worth writing down because it was not true an hour ago. An earlier revision
+read a second variable for the endpoint — one that nothing set and nothing
+documented, and which read like the key variable. A key in the wrong place is the
+kind of thing that gets copy-pasted into a deploy manifest, and then the platform
+sends an API key as a hostname. `tests/test_firecrawl_provider.py::TestEndpoint`
+now holds that shut, including the case where the key variable holds a URL.
+
 Feature flag — a plain top-level key in `flags.toml`, shipped in this revision:
 
 ```toml
 omni_firecrawl = true
 ```
 
-(An earlier draft documented a `[omni] firecrawl` section. A dotted table is not a
-key: `flags.enabled("omni.firecrawl")` does a literal lookup, so the nested form
+(An earlier draft documented a `[omni] firecrawl` section. A dotted table is not
+a key: `flags.enabled("omni.firecrawl")` does a literal lookup, so the nested form
 would read as absent. Hence `omni_firecrawl`, matching `minicpm_omni`.)
 
 ## Behaviour
@@ -56,10 +67,20 @@ would read as absent. Hence `omni_firecrawl`, matching `minicpm_omni`.)
 
 ## Supervision
 
-`ops/providers.toml` carries a table for it: `enabled = false` until a key is in the
-environment and the enablement gate has evidence, `deadline_ms = 20000` (one scrape,
-matching the provider's own timeout), `shed_order = 90` — it sheds ahead of
-`minicpm-o` and always behind `local`, because there is no canonical answer to lose.
+`ops/providers.toml` carries a table for it:
+
+- `enabled = false` until a key is in the environment and the gate has evidence
+- `deadline_ms = 20000`, matching the provider's own timeout
+- `retries = 0` — one scrape, one attempt. A retry doubles what the router waits,
+  and a rate-limited scrape is not a transient fault. Context that arrives after
+  the answer was available is just latency.
+- `shed_order = 90` — it sheds ahead of `minicpm-o` and always behind `local`,
+  because there is no canonical answer to lose
+- `[providers.firecrawl.enablement]`, `gate_met = false`, same shape as
+  minicpm-o's with `p99_added_latency_ms = 20000` because a scrape is a page
+
+So the worst case on the router's clock is 20s, which is one number written in
+three places rather than three numbers written in one place.
 
 ## Telemetry
 

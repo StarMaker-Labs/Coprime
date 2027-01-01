@@ -17,6 +17,18 @@ Add to pipeline.toml (ahead of "local") only when you want it in the chain:
 
 Flag: `omni_firecrawl`, default on. A missing key, a missing endpoint, a rate limit
 or a 500 is a fallthrough, not an error. 🤝
+
+Environment. Exactly two things are read from the process, and each has exactly
+one reader:
+
+    FIRECRAWL_API_KEY / COPRIME_FIRECRAWL_KEY   -> _api_key()
+    COPRIME_FIRECRAWL_ENDPOINT                  -> _endpoint()
+
+There is no other endpoint variable. An earlier revision had a second one
+(`FIRECRAWL_API_KEY_ENDPOINT`) that nothing set and nothing documented, which is
+worse than dead code: it looks like the key variable, and a key set in the wrong
+place is the kind of thing that gets copy-pasted into a deploy manifest, at which
+point an API key is sent as a hostname. One place a URL can come from.
 """
 from __future__ import annotations
 
@@ -57,12 +69,17 @@ def _flag_enabled() -> bool:
 
 
 def _endpoint() -> str:
-    return os.environ.get("COPRIME_FIRECRAWL_ENDPOINT") or os.environ.get(
-        "FIRECRAWL_API_KEY_ENDPOINT"
-    ) or DEFAULT_ENDPOINT
+    """Base URL for the Firecrawl API. One variable, one reader.
+
+    `COPRIME_FIRECRAWL_ENDPOINT` for a self-hosted deployment, the hosted
+    endpoint otherwise. Nothing else is consulted.
+    """
+    url = os.environ.get("COPRIME_FIRECRAWL_ENDPOINT")
+    return url or DEFAULT_ENDPOINT
 
 
 def _api_key() -> str | None:
+    """The key, and the only place a key is read from the process."""
     return os.environ.get("FIRECRAWL_API_KEY") or os.environ.get("COPRIME_FIRECRAWL_KEY")
 
 

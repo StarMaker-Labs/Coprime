@@ -1,7 +1,7 @@
 """Firecrawl provider tests. 🚀
 
-Availability, flag behaviour, target extraction, fallthrough. No network: the
-transport is exercised against a stubbed `urlopen`.
+Availability, flag behaviour, endpoint resolution, target extraction, fallthrough.
+No network: the transport is exercised against a stubbed `urlopen`.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ import pytest
 from coprime import telemetry
 from coprime.providers import PROVIDERS
 from coprime.providers.firecrawl import (
+    DEFAULT_ENDPOINT,
     MAX_CHARS,
     FirecrawlProvider,
     FirecrawlUnavailable,
@@ -59,6 +60,41 @@ class TestAvailability:
             "coprime.providers.firecrawl._flag_enabled", lambda: False
         )
         assert FirecrawlProvider().available() is False
+
+
+class TestEndpoint:
+    """One variable can set the endpoint. Nothing else can. 🔒
+
+    A revision of this provider read a second variable for the endpoint that
+    nothing set and nothing documented. It looked like the key variable, so
+    somebody would eventually set it to a key and we would send an API key as a
+    hostname. These tests exist so that does not come back.
+    """
+
+    def test_default_when_unset(self):
+        from coprime.providers import firecrawl
+
+        assert firecrawl._endpoint() == DEFAULT_ENDPOINT
+
+    def test_lab_variable_is_honoured(self, monkeypatch):
+        monkeypatch.setenv(
+            "COPRIME_FIRECRAWL_ENDPOINT", "http://firecrawl.internal:3002/v1"
+        )
+        from coprime.providers import firecrawl
+
+        assert firecrawl._endpoint() == "http://firecrawl.internal:3002/v1"
+
+    def test_a_key_is_never_an_endpoint(self, monkeypatch):
+        """The failure mode: a key set in the endpoint's position.
+
+        With neither endpoint variable set the hosted endpoint comes back even
+        when the key variable holds something URL-shaped.
+        """
+        monkeypatch.setenv("FIRECRAWL_API_KEY", "https://api.firecrawl.dev/v1")
+        from coprime.providers import firecrawl
+
+        assert firecrawl._endpoint() == DEFAULT_ENDPOINT
+        assert firecrawl._api_key() == "https://api.firecrawl.dev/v1"
 
 
 class TestTargetExtraction:
@@ -130,6 +166,14 @@ class TestTransportFailure:
     def test_missing_key_at_scrape_time(self, monkeypatch):
         monkeypatch.delenv("FIRECRAWL_API_KEY")
         monkeypatch.delenv("COPRIME_FIRECRAWL_KEY", raising=False)
+        with pytest.raises(FirecrawlUnavailable):
+            FirecrawlProvider()._scrape("https://a.test")
+
+    def test_timeout_is_unavailable(self, monkeypatch):
+        def raise_timeout(request, timeout):
+            raise TimeoutError("scrape hung")
+
+        monkeypatch.setattr(urllib.request, "urlopen", raise_timeout)
         with pytest.raises(FirecrawlUnavailable):
             FirecrawlProvider()._scrape("https://a.test")
 

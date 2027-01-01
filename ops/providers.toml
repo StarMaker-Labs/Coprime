@@ -20,6 +20,10 @@
 # This file is boundary B-6 in security/THREAT_MODEL.md. It is the first
 # boundary crossed at runtime rather than at authorship: after the router
 # reads it, a merge changes which providers take traffic with no deploy.
+#
+# And it has to *parse* to be any of the above. tests/test_providers_toml_parses.py
+# loads it and fails on a parse error, because an unparseable file and an absent
+# one look identical from every metric we export.
 
 schema = 1
 updated = "2027-01-01T00:00:00Z"   # human note. Untrusted. See [integrity].
@@ -168,19 +172,38 @@ have the field blank.
 # ---------------------------------------------------------------------------
 [providers.firecrawl]
 owner = "rory.matsuda"
-enabled = false                 # flips on with a key in the environment and gate evidence
+enabled = false                  # flips on with a key in the environment and gate evidence
 capabilities = ["web", "text"]
-deadline_ms = 20000             # one scrape. Matches the provider's 20s timeout.
-retries = 1
-backoff_base_ms = 50
+deadline_ms = 20000              # one scrape. Matches the provider's TIMEOUT_SECONDS.
+retries = 0                      # one scrape, one attempt. A retry doubles the wait
+                                 # and a rate-limited scrape is not a transient fault.
+                                 # Worst case on the router's clock is therefore
+                                 # 20s, which is what deadline_ms says and what the
+                                 # provider's timeout says. Three numbers, one fact.
+backoff_base_ms = 50             # inherited shape. Unreachable while retries = 0.
 backoff_jitter = "full"
-shed_order = 90                 # sheds ahead of minicpm-o (80), behind local
-budget_error_rate = 0.05        # knowledge provider: a miss is a fallthrough, not an outage
+shed_order = 90                  # sheds ahead of minicpm-o (80), behind local
+budget_error_rate = 0.05         # knowledge provider: a miss is a fallthrough, not an outage
 
 [providers.firecrawl.shedding]
-max_inflight = 16               # scrapes are outbound HTTP; keep them bounded
+max_inflight = 16                # scrapes are outbound HTTP; keep them bounded
 queue_depth = 32
-queue_wait_ms = 500             # beyond this wait, shed rather than wait
+queue_wait_ms = 500              # beyond this wait, shed rather than wait
+
+# Enablement gate. Same shape as minicpm-o, numbers set to what this provider
+# actually is: a scrape is a page, and a page is not a 2.5s call.
+[providers.firecrawl.enablement]
+gate_met = false                 # set true only with evidence, in a reviewed PR
+gate_window_days = 14
+error_rate_p99 = 0.05
+fallthrough_rate_max = 0.05
+p99_added_latency_ms = 20000
+notes = """
+Two things have to be true before this takes traffic: a key in the environment
+(available() returns False without one, so it is skipped silently) and this gate.
+The gate exists so that `enabled = true` is a decision and not an accident of a
+deploy manifest.
+"""
 
 notes = """
 Never in the canonical path — the router falls through to `local` on any failure.
