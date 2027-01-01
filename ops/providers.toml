@@ -20,6 +20,10 @@
 # This file is boundary B-6 in security/THREAT_MODEL.md. It is the first
 # boundary crossed at runtime rather than at authorship: after the router
 # reads it, a merge changes which providers take traffic with no deploy.
+#
+# And it has to *parse* to be any of the above. tests/test_providers_toml_parses.py
+# loads it and fails on a parse error, because an unparseable file and an absent
+# one look identical from every metric we export.
 
 schema = 1
 updated = "2027-01-01T00:00:00Z"   # human note. Untrusted. See [integrity].
@@ -164,6 +168,48 @@ have the field blank.
 """
 
 # ---------------------------------------------------------------------------
+# firecrawl — PR #19. Knowledge provider. Web modality, never the canonical path.
+# ---------------------------------------------------------------------------
+[providers.firecrawl]
+owner = "rory.matsuda"
+enabled = false                  # flips on with a key in the environment and gate evidence
+capabilities = ["web", "text"]
+deadline_ms = 20000              # one scrape. Matches the provider's TIMEOUT_SECONDS.
+retries = 0                      # one scrape, one attempt. A retry doubles the wait
+                                 # and a rate-limited scrape is not a transient fault.
+                                 # Worst case on the router's clock is therefore
+                                 # 20s, which is what deadline_ms says and what the
+                                 # provider's timeout says. Three numbers, one fact.
+backoff_base_ms = 50             # inherited shape. Unreachable while retries = 0.
+backoff_jitter = "full"
+shed_order = 90                  # sheds ahead of minicpm-o (80), behind local
+budget_error_rate = 0.05         # knowledge provider: a miss is a fallthrough, not an outage
+notes = """
+Never in the canonical path — the router falls through to `local` on any failure.
+Supervision here is about not silently burning scrape budget, not about the answer.
+"""
+
+[providers.firecrawl.shedding]
+max_inflight = 16                # scrapes are outbound HTTP; keep them bounded
+queue_depth = 32
+queue_wait_ms = 500              # beyond this wait, shed rather than wait
+
+# Enablement gate. Same shape as minicpm-o, numbers set to what this provider
+# actually is: a scrape is a page, and a page is not a 2.5s call.
+[providers.firecrawl.enablement]
+gate_met = false                 # set true only with evidence, in a reviewed PR
+gate_window_days = 14
+error_rate_p99 = 0.05
+fallthrough_rate_max = 0.05
+p99_added_latency_ms = 20000
+notes = """
+Two things have to be true before this takes traffic: a key in the environment
+(available() returns False without one, so it is skipped silently) and this gate.
+The gate exists so that `enabled = true` is a decision and not an accident of a
+deploy manifest.
+"""
+
+# ---------------------------------------------------------------------------
 # Integrity. B-6. The router hashes this file on every read, as parsed, and
 # exports the digest. Drift between what was reviewed and what is loaded is
 # then a metric rather than an inference.
@@ -198,36 +244,40 @@ gauges = [
 # The one that matters. Fallthrough is silent: a provider at 100% error and a
 # system that is still correct look identical from the outside. Nothing pages
 # you on this. So we export it and we alarm on it.
-[alerts]
-- name: ProviderFallthroughSpike
-  expr: rate(provider_fallthrough_total{to="local"}[5m]) / rate(provider_infer_total[5m])
-  above: 0.05
-  for: 10m
-  severity: page
-  runbook: ops/runbooks/provider-fallthrough.md#fallthrough-is-silent
+[[alerts]]
+name = "ProviderFallthroughSpike"
+expr = 'rate(provider_fallthrough_total{to="local"}[5m]) / rate(provider_infer_total[5m])'
+above = 0.05
+for = "10m"
+severity = "page"
+runbook = "ops/runbooks/provider-fallthrough.md#fallthrough-is-silent"
 
-- name: LocalBreakerOpen
-  expr: provider_breaker_state{provider="local"} == 1
-  for: 1m
-  severity: page
-  runbook: ops/runbooks/provider-fallthrough.md#the-reference-answer-broke
-  notes: Nowhere below local to fall through to. Every answer since the open is suspect.
+[[alerts]]
+name = "LocalBreakerOpen"
+expr = 'provider_breaker_state{provider="local"} == 1'
+for = "1m"
+severity = "page"
+runbook = "ops/runbooks/provider-fallthrough.md#the-reference-answer-broke"
+notes = "Nowhere below local to fall through to. Every answer since the open is suspect."
 
-- name: ProviderBreakerOpen
-  expr: provider_breaker_state == 1
-  for: 2m
-  severity: ticket
-  runbook: ops/runbooks/provider-fallthrough.md#breaker-stuck-open
+[[alerts]]
+name = "ProviderBreakerOpen"
+expr = "provider_breaker_state == 1"
+for = "2m"
+severity = "ticket"
+runbook = "ops/runbooks/provider-fallthrough.md#breaker-stuck-open"
 
-- name: ProviderUnavailable
-  expr: provider_available == 0
-  for: 15m
-  severity: ticket
-  notes: A provider saying "not ready" for a quarter of an hour is a question for its owner.
+[[alerts]]
+name = "ProviderUnavailable"
+expr = "provider_available == 0"
+for = "15m"
+severity = "ticket"
+notes = 'A provider saying "not ready" for a quarter of an hour is a question for its owner.'
 
-- name: ProvidersConfigDrift
-  expr: count by (sha) (providers_config_digest) > 1
-  for: 0m
-  severity: ticket
-  runbook: ops/runbooks/provider-fallthrough.md#config-drift
-  notes: Two digests in the same window means replicas loaded different files. B-6.
+[[alerts]]
+name = "ProvidersConfigDrift"
+expr = "count by (sha) (providers_config_digest) > 1"
+for = "0m"
+severity = "ticket"
+runbook = "ops/runbooks/provider-fallthrough.md#config-drift"
+notes = "Two digests in the same window means replicas loaded different files. B-6."
