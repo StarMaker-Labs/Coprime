@@ -1,10 +1,29 @@
-# Feature flags. New capabilities ship behind a flag, for safety.
-# Read through coprime.flags.enabled("<name>").
+# Feature flags. Read by coprime/flags.py. A flag off must be enough to remove
+# a path without a deploy. Owner is the human who can turn it off.
+#
+# Provider flags fall through to `local` when the provider is unavailable, so
+# turning them on cannot break conformance — only reachability.
+#
+# schema = 1 changes no lookup semantics. coprime.flags.enabled() does a literal
+# lookup on the top-level keys of this file and unknown flags are on by default,
+# and that was true before schema existed. Schema 1 records that the key set is
+# the contract: a flag with no key here is a flag nobody can report on. The table
+# of every key lives in process/flags.md and should not fall behind this file.
+#
+# (Rory, #23 rev 2: the header rewrite in rev 1 dropped `swarm` and
+# `test_time_compute`. Both are back at their original values. `swarm` was on by
+# default so nothing changed for it; `test_time_compute` was explicitly off and
+# absent means on, so rev 1 turned on `depth > 1` in the reason stage in a
+# comment tidy-up. A hand-retyped file losing two lines, not a decision — which
+# is why neither is claimed as one in the PR description.)
 
-omni_router = true          # route inference through OmniRouter instead of calling a provider directly
-swarm = true                # let more than one agent deliberate
-test_time_compute = false   # honour `depth` > 1 in the reason stage
-kill_switch = false         # owner: Safety. Halts every answer. Do not enable casually.
-minicpm_omni = true         # MiniCPM-o 5.5 as an omni provider (vision/audio/video/speech). Falls through to `local` when unavailable.
-omni_firecrawl = true       # Firecrawl as a web knowledge provider. Unavailable without a key; falls through to `local` on any failure.
-agnes_moe = true            # Agnes-3.1-Pro (147B MoE, 1M context) as an omni provider. Unavailable without an endpoint; falls through to `local` on any failure.
+schema = 1
+
+omni_router = true            # owner: rory.matsuda. Multi-provider omni routing ahead of `local`.
+swarm = true                  # owner: rory.matsuda. More than one agent deliberates. Absent means on; written out so the key set is the whole story.
+test_time_compute = false     # owner: rory.matsuda. Honour `depth > 1` in the reason stage. Explicitly off.
+kill_switch = false           # owner: Safety. Halts every answer. Do not enable casually.
+minicpm_omni = true           # MiniCPM-o 5.5 as an omni provider (vision/audio/video/speech). Falls through to `local` when unavailable.
+omni_firecrawl = true         # Firecrawl as a web knowledge provider. Unavailable without a key; falls through to `local` on any failure.
+agnes_moe = true              # Agnes-3.1-Pro (147B MoE, 1M context) as an omni provider. Unavailable without an endpoint; falls through to `local` on any failure.
+agnes_flash = true            # Agnes-3.1-Flash (42B sparse MoE VLM, 4.4B active) as the cheap multimodal tier. Unavailable without an endpoint; falls through to `local` on any failure.

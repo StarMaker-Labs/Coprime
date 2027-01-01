@@ -11,6 +11,7 @@ the same either way.
 """
 from __future__ import annotations
 
+import importlib
 import os
 
 from coprime import telemetry
@@ -19,6 +20,10 @@ from coprime.providers.base import PROVIDERS, Provider
 from coprime.types import Observation
 
 FLAG = "agnes_moe"
+
+# Declared runtimes for the in-process path. A closed set, imported by name from
+# this table and nowhere else: no module name comes from config, an env var, or a
+# request body. See #22 — Flash ships the same table, and this one matches it.
 
 # Modality tags we know how to hand to Agnes. Everything else rides as text, and
 # the downgrade is instrumented rather than silent.
@@ -31,6 +36,11 @@ EXPERTS_ROUTED = 10
 ACTIVE_PARAMS_B = 8.3
 CONTEXT_BUDGET_TOKENS = 1_000_000
 ROUGH_CHARS_PER_TOKEN = 4
+
+_RUNTIMES: tuple[tuple[str, str], ...] = (
+    ("agnes_runtime", "chat"),
+    ("agnes", "chat"),
+)
 
 
 class AgnesUnavailable(RuntimeError):
@@ -167,14 +177,21 @@ class AgnesProvider(Provider):
 
 
 def _load_runner(endpoint: str):
-    """Best-effort import of whatever runtime is installed for the weights."""
-    for module_name in ("agnes_runtime", "agnes"):
+    """Resolve the in-process runtime from the declared table, not from whatever
+    happens to be importable under a name we guessed."""
+    for module_name, entrypoint in _RUNTIMES:
         try:
-            module = __import__(module_name, fromlist=["chat"])
+            module = importlib.import_module(module_name)
         except Exception as error:  # pragma: no cover - runtime absent
             telemetry.event("provider.agnes.no_runtime", module=module_name, error=repr(error))
             continue
-        chat = getattr(module, "chat", None)
-        if chat is not None:
-            return chat
+        entry = getattr(module, entrypoint, None)
+        if entry is not None:
+            telemetry.event(
+                "provider.agnes.runtime_resolved",
+                module=module_name,
+                active_params_b=ACTIVE_PARAMS_B,
+                experts=f"{EXPERTS_ROUTED}/{EXPERTS_TOTAL}",
+            )
+            return entry
     return None

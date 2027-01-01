@@ -14,6 +14,10 @@ top-level keys of `flags.toml`**. Three consequences:
    dark by accident") and it is also why a flag that was never actually wired
    up never shows up in any metric. The flag list is the only way to tell.
 
+`flags.toml` carries `schema = 1`. It changes no lookup semantics — it records
+that the flat top-level key set is the contract, and that this table is meant to
+list every key in it.
+
 | Key in `flags.toml` | Lookup string | Default if absent | Reader | What it gates |
 |---|---|---|---|---|
 | `omni_router` | `enabled("omni_router")` | on | router | Route inference through `OmniRouter` instead of calling a provider directly. |
@@ -22,6 +26,8 @@ top-level keys of `flags.toml`**. Three consequences:
 | `kill_switch` | `enabled("kill_switch")` | on | every answer | Owner: Safety. Halts every answer. Do not enable casually. |
 | `minicpm_omni` | `enabled("minicpm_omni")` | on | `providers/minicpm.py` | MiniCPM-o 5.5 as an omni provider. Falls through to `local` when unavailable. |
 | `omni_firecrawl` | `enabled("omni_firecrawl")` | on | `providers/firecrawl.py` | Firecrawl as a web knowledge provider. Unavailable without a key; falls through to `local` on any failure. |
+| `agnes_moe` | `enabled("agnes_moe")` | on | `providers/agnes.py` | Agnes-3.1-Pro (147B MoE, 1M context) as an omni provider. Unavailable without an endpoint; falls through to `local` on any failure. |
+| `agnes_flash` | `enabled("agnes_flash")` | on | `providers/agnes_flash.py` | Agnes-3.1-Flash (42B sparse MoE VLM, 4.4B active) as the cheap multimodal tier. Checked before `available()` can answer. Unavailable without an endpoint; falls through to `local` on any failure. |
 
 ## History
 
@@ -31,6 +37,16 @@ in docs while `flags.enabled()` does a literal top-level lookup, so the flag
 read as absent — which, being absent, means *on*. Decorative in one direction
 only, but decorative. Both now use the flat key, shipped in `flags.toml`.
 
+A third shape showed up in #23: the file was retyped while a flag was being
+added, and two keys left with the old comments. `swarm` cost nothing, being on
+by default and already on. `test_time_compute` cost the opposite direction — it
+was explicitly off, absent means on, and the reason stage started honouring
+`depth > 1` in a PR whose description was about a comment tidy-up. Same
+mechanism as the dotted names, one step earlier: the key was not misspelled in
+a document, it was missing from the file. Both keys are back at their original
+values.
+
 Naming convention going forward: `omni_<provider>` for provider flags, flat,
 snake_case, present as an actual key in `flags.toml` even when it defaults on.
-A flag with no key in the file is a flag nobody can report on.
+A flag with no key in the file is a flag nobody can report on. And a row missing
+from this table is the same hole one file over, so the table moves with the key.
