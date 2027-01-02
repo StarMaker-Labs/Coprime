@@ -43,6 +43,13 @@ nothing went red, which is the only reason it survived four reviews. Found by
 Rory Matsuda, raised by Konrad Ebel, owned by me. Recorded here because a
 change that crosses an edge with nothing declared about it belongs in the file
 it crossed, not only in a review thread.
+
+Rev 6 also, one constant. The snapshot goes to twenty-one and the date moves
+to 2027-01-02, which is the first revision in which OPEN_ISSUES_DATE carries
+any information about staleness at all. Amanda noted in the rev 5 review that
+it had been 2027-01-01 across two revisions and therefore said nothing; that
+limitation is recorded in the plan's coverage block and it is now closed
+rather than fixed quietly.
 """
 
 import tomllib
@@ -59,13 +66,13 @@ PLAN_PATH = Path(__file__).resolve().parents[1] / "process" / "plan.toml"
 # broken its own checker in the same diff that broke it, which is a different
 # animal from a checker red for reasons that are already on master.
 #
-# Known limitation, recorded rather than fixed: OPEN_ISSUES_DATE has been
-# 2027-01-01 across two revisions, so the date field currently carries no
-# information about staleness. Noted by Amanda in the rev 5 review.
+# Rev 6 closes the known limitation recorded here by Amanda: the date had been
+# 2027-01-01 across two revisions, so it carried no staleness information.
 OPEN_ISSUES = frozenset({
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 22, 24,
+    26, 29, 30, 31,
 })
-OPEN_ISSUES_DATE = "2027-01-01"
+OPEN_ISSUES_DATE = "2027-01-02"
 
 REQUIRED_FIELDS = ("id", "lead", "goal", "confidence")
 VALID_CONFIDENCE = frozenset({"green", "amber", "red"})
