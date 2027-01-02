@@ -44,16 +44,12 @@ Rory Matsuda, raised by Konrad Ebel, owned by me. Recorded here because a
 change that crosses an edge with nothing declared about it belongs in the file
 it crossed, not only in a review thread.
 
-Rev 7, the snapshot constant, corrected in the review that found it (Konrad,
-PR #30). Rev 6 added four numbers and mapped one, and wrote a coverage line
-that the gap check in this very file contradicted on the same commit.
-`#30` and `#31` are pull requests and leave the count; `#29` is a real issue
-and is now mapped to WS-6 in the plan, per Ines. `#26` stays for a reason
-worth stating, because the snapshot test has two assertions and not one: drop
-a number from the constant while a workstream still claims it and the gap
-check becomes the unknown check, which is a red test traded for a red test
-rather than a red test resolved. Konrad's number is 18. The one-number
-difference is #26, and it is open between us in the WS-2 notes.
+Rev 8, the snapshot constant, corrected in the review that found it (Konrad,
+PR #30). Rev 6 added four numbers and mapped one, and wrote a coverage line the
+gap check in this very file contradicted on the same commit. Rev 8 moves both
+sides: `#30`, `#31` and `#26` are pull requests and leave the count, `#29` is a
+real issue and is mapped to WS-6, and WS-2 stops claiming 26 so the unknown
+check goes green on its own merits rather than by arithmetic.
 """
 
 import tomllib
@@ -70,16 +66,14 @@ PLAN_PATH = Path(__file__).resolve().parents[1] / "process" / "plan.toml"
 # broken its own checker in the same diff that broke it, which is a different
 # animal from a checker red for reasons that are already on master.
 #
-# Rev 7, and the rule this constant keeps breaking a second time (Konrad):
-# pull requests are not issues and never enter this count. #16, #19, #26,
-# #28, #30, #31, #32 are pull requests. #26 is in dispute — it appears in the
-# open-issues list and WS-2 claims it, so it stays until Konrad says which he
-# reads, and then this constant moves with his answer.
+# Rev 8 (Konrad): pull requests are not issues and never enter this count —
+# #16, #19, #26, #28, #30, #31, #32 are pull requests, and #26 is closed by
+# #28. A snapshot dated the day an issue closed that still contains it is not
+# a snapshot, it is a habit.
 #
 # OPEN_ISSUES_DATE carries staleness information for the first time here.
 OPEN_ISSUES = frozenset({
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 22, 24,
-    26, 29,
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 22, 24, 29,
 })
 OPEN_ISSUES_DATE = "2027-01-02"
 

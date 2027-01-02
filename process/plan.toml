@@ -3,7 +3,7 @@
 #
 # Every open issue maps to exactly one workstream via `issues`. If an issue
 # has no workstream it is not in the plan, and coverage measures that gap.
-# Updated by the alignment ceremony. Last updated 2027-01-02, rev 7, after
+# Updated by the alignment ceremony. Last updated 2027-01-02, rev 8, after
 # the reviews of PR #30 by Konrad and Ines.
 #
 # Machine-checked by tests/test_plan_toml.py. Contract in prose, enforced by
@@ -16,6 +16,10 @@
 # table left it for an issue, D-001 left it for its own PR, and what remains
 # here is pointers, workstreams and the snapshot. A table in a comment is not
 # data; it is a comment shaped like data.
+#
+# Rev 8, per Konrad's approval: the `issues` lists are data and the prose is
+# prose. A pull request number that walked into a list is out of the list and
+# stays in the notes where it is evidence.
 
 [[workstream]]
 id = "WS-1"
@@ -38,8 +42,8 @@ confidence = "green"
 # blocked by assurance, it is gated by it (Amanda, review of #18). WS-3 keeps
 # the edge to us. We keep nothing.
 depends_on = []
-issues = [2, 9, 26]
-notes = "Goal met at two providers (#16), met again at three with Agnes-3.1-Flash (#23). Goal statement kept as written; Rory to propose the next one at the alignment ceremony and has claimed it in the review of PR #25. #23 also fixed the boundary shape WS-3 asked for in rev 3 — declared boundary, ops/providers.toml table, one attempt, one deadline. Rev 5 split, per Rory and agreed by Konrad, Yvan, Lauren and Amanda: the #22 finding sits in WS-3, the #22 fix sits here, because the fix is on this surface. Same split as #20 — WS-6 supervises the provider, the provider is WS-2's. Rev 6: #26 mapped here, which is the fix half of the same split, and the assertion that enforces it is WS-3's evidence for its retirement.\n\nRev 7, one open question to Konrad and it decides the snapshot rather than this line: does #26 read as an open issue or as a pull request that closed? #28 merged against it. Either answer is fine; the constant in tests/test_plan_toml.py moves with it, and I would rather move it with Konrad than around him."
+issues = [2, 9]
+notes = "Goal met at two providers (#16), met again at three with Agnes-3.1-Flash (#23). Goal statement kept as written; Rory to propose the next one at the alignment ceremony and has claimed it in the review of PR #25. #23 also fixed the boundary shape WS-3 asked for in rev 3 — declared boundary, ops/providers.toml table, one attempt, one deadline. Rev 5 split, per Rory and agreed by Konrad, Yvan, Lauren and Amanda: the #22 finding sits in WS-3, the #22 fix sits here, because the fix is on this surface. Same split as #20 — WS-6 supervises the provider, the provider is WS-2's.\n\nRev 6 mapped #26 here and rev 8 unmapped it, which is not a reversal. Konrad, review of #30: #26 is a closed pull request, superseded, and #28 merged against it. It left the count on the day #28 merged. Rev 6 read a pull-request number as an issue number and it entered both the constant and this list, which is the rev 4 error committed in the direction rev 4 did not commit it in. Both sides move in rev 8: `issues = [2, 9]`, and 26 out of OPEN_ISSUES.\n\n#26 stays in this paragraph because the notes are prose and always were. It is the fix half of the split and the assertion that enforces it is WS-3's evidence for its retirement. The `issues` list is data; 26 was data that walked in wearing a pull request number."
 
 [[workstream]]
 id = "WS-3"
@@ -73,7 +77,7 @@ goal = "Answering the same question costs fewer moving parts than it did"
 confidence = "amber"
 depends_on = []
 issues = [3, 10]
-notes = "Rev 5: the goal field is answered, in one line, after Konrad and Amanda both declined to write it for me. It is checkable against #3 and #10, which are both his. Konrad to confirm or overwrite; it enters the plan when it is true, not when the field is needed. Carries two of Konrad's findings, which is the strongest evidence yet that the workstream was the right call. Rev 6: Konrad deleted tests/test_providers_toml_parses.py as a duplicate, and #28 then demonstrated it was the only test in the repo that ever found the dot. Correct on intent, wrong on evidence, and the evidence arrived two hours later in a PR by the person who lost the argument. That is D-001. Rev 7: the plan records only that a workstream lost a test and that the decision is recorded elsewhere; the reasoning leaves this file for its own PR, per Konrad."
+notes = "Rev 5: the goal field is answered, in one line, after Konrad and Amanda both declined to write it for me. It is checkable against #3 and #10, which are both his. Konrad to confirm or overwrite; it enters the plan when it is true, not when the field is needed. Carries two of Konrad's findings, which is the strongest evidence yet that the workstream was the right call. Rev 6: Konrad deleted tests/test_providers_toml_parses.py as a duplicate, and #28 then demonstrated it was the only test in the repo that ever found the dot. Correct on intent, wrong on evidence, and the evidence arrived two hours later in a PR by the person who lost the argument. Rev 7: the plan records only that a workstream lost a test and that the decision is recorded elsewhere; the reasoning leaves this file for its own PR, per Konrad."
 
 [[workstream]]
 id = "WS-6"
@@ -135,18 +139,14 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 #
 # 2027-01-01, before PR #18: 3 of 15 open issues mapped (20%).
 # 2027-01-01, after PR #18:  15 of 15 open issues mapped (100%).
-# 2027-01-02, rev 5:         17 of 17 open issues mapped (100%).
+# 2027-01-02, rev 8:         18 of 18 open issues mapped (100%).
 #
-# Correct, and not the same measurement. Denominators 15 and 17. Rev 6 claimed
-# 21 of 21 and it was false in the commit that wrote it: OPEN_ISSUES gained
-# four numbers and `issues` gained one, so the test printed [29, 30, 31] as the
-# gap and I wrote the line anyway. #30 and #31 are pull requests, and #26 is
-# disputed (see WS-2). Rev 7 takes the constant to 19, maps #29 to WS-6, and
-# names the two pull requests in the constant's comment so the next person does
-# not have to rediscover them. Konrad's number is 18; the one-number difference
-# is #26 and the reason it stays is that the snapshot test has two assertions —
-# drop a number from the constant while a workstream still claims it and the
-# gap check becomes the unknown check, which is one red test traded for another.
+# Correct, and not the same measurement. Denominators 15, 17 and 18. Rev 6
+# claimed 21 of 21 and it was false in the commit that wrote it: OPEN_ISSUES
+# gained four numbers and `issues` gained one, so the test printed [29, 30, 31]
+# as the gap and I wrote the line anyway. Rev 8 takes the constant to 18 and
+# moves WS-2's list with it. #30, #31 and #26 are pull requests; #29 is a real
+# issue and is mapped to WS-6.
 #
 # A snapshot is only ever true on the day it is taken. Changing the denominator
 # changes the number, it does not change the lab. A combiner is only ever
@@ -157,7 +157,7 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 # The snapshot lives in tests/test_plan_toml.py and is refreshed in the rev
 # that produces the change, with the date moved. Rev 4 got that wrong: it added
 # 22 and 24 and left the constant alone, so the plan was red on the day it was
-# written, by the author's own diff (Konrad). Rev 7 refreshes it, and the date
+# written, by the author's own diff (Konrad). Rev 8 refreshes it, and the date
 # carries staleness information for the first time.
 #
 # Coverage is bookkeeping. It is not delivery and must not be counted as
@@ -208,9 +208,9 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 
 [[pull_request]]
 id = "this"
-title = "plan: rev 7 — follow-ups and D-001 out of the plan, the duplicate B-5 sentence deleted, snapshot corrected to 19 of 19"
+title = "plan: rev 8 — #26 is a closed pull request: out of WS-2's issues list and out of the constant, 18 of 18"
 author = "Scott Brennan"
 workstreams = ["WS-0", "WS-2", "WS-3", "WS-5", "WS-6", "WS-8"]
 merged = false
-revision = 7
-revision_note = "Konrad's four asks on #30, accepted. Follow-up table F-1..F-6 leaves the plan for an issue; D-001 leaves for its own PR; the duplicate B-5 sentence is deleted; the caveat block stops at three rows. Snapshot corrected from 21 to 19 of 19 — #30 and #31 were pull requests, #29 mapped to WS-6 per Ines, #26 stays because WS-2 claims it and the unknown check would go red. One open question to Konrad: is #26 an open issue or a closed pull request."
+revision = 8
+revision_note = "Konrad's approval answered the one open question: #26 is a closed pull request, superseded, and #28 merged against it. So both sides move — WS-2's issues list is [2, 9] and OPEN_ISSUES is 18, dated 2027-01-02 — and neither assertion trades a red test for another. #26 stays in the WS-2 prose as the evidence for the retirement. Test comment reduced to one line, caveat back to three rows."
