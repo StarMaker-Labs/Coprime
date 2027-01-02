@@ -33,7 +33,16 @@ functions with separate names, and the snapshot test says its own date in its
 failure message. It is allowed to be red between ceremonies. That is the
 alignment ceremony telling you it is due.
 
-Standard library only. Refresh `OPEN_ISSUES` at the ceremony, not here.
+Standard library only. Refresh `OPEN_ISSUES` in the rev that produces the
+change, not here.
+
+Rev 6, one line, restored: `visit(dep, path + [ws_id])`. Rev 5 reset the path
+to `[]` at every edge, so the cycle detector — the one test in this file whose
+output is a *path* — would have printed an empty one. No assertion changed and
+nothing went red, which is the only reason it survived four reviews. Found by
+Rory Matsuda, raised by Konrad Ebel, owned by me. Recorded here because a
+change that crosses an edge with nothing declared about it belongs in the file
+it crossed, not only in a review thread.
 """
 
 import tomllib
@@ -42,8 +51,20 @@ from pathlib import Path
 PLAN_PATH = Path(__file__).resolve().parents[1] / "process" / "plan.toml"
 
 # Dated snapshot of open issue numbers at the last alignment ceremony.
-# Refreshed in the ceremony, never as a side effect of a PR.
-OPEN_ISSUES = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
+#
+# Refresh rule (amended in plan rev 5, Amanda, review of PR #25): the snapshot
+# is refreshed in the rev that produces the change to `issues`, with the date
+# moved. It is not refreshed as a side effect of a PR that did not touch the
+# plan. A rev that adds issues to the plan and leaves this constant alone has
+# broken its own checker in the same diff that broke it, which is a different
+# animal from a checker red for reasons that are already on master.
+#
+# Known limitation, recorded rather than fixed: OPEN_ISSUES_DATE has been
+# 2027-01-01 across two revisions, so the date field currently carries no
+# information about staleness. Noted by Amanda in the rev 5 review.
+OPEN_ISSUES = frozenset({
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 22, 24,
+})
 OPEN_ISSUES_DATE = "2027-01-01"
 
 REQUIRED_FIELDS = ("id", "lead", "goal", "confidence")
@@ -160,8 +181,8 @@ def test_dependencies_exist_and_graph_is_acyclic():
 def test_plan_coverage_against_snapshot():
     """Red between ceremonies is this test doing its job, not breaking.
 
-    Coverage snapshot dated OPEN_ISSUES_DATE; refresh at the alignment
-    ceremony. Prints the number for the ceremony to read — there is no
+    Coverage snapshot dated OPEN_ISSUES_DATE; refresh in the rev that produces
+    the change. Prints the number for the ceremony to read — there is no
     transcribed report file, because a hand-copied table is a second file
     asserting things the plan does not assert.
     """
@@ -173,11 +194,12 @@ def test_plan_coverage_against_snapshot():
 
     assert not gaps, (
         f"open issues with no workstream: {gaps}. "
-        f"Coverage snapshot dated {OPEN_ISSUES_DATE} — refresh OPEN_ISSUES at "
-        "the alignment ceremony, or the plan is genuinely missing them."
+        f"Coverage snapshot dated {OPEN_ISSUES_DATE} — refresh OPEN_ISSUES in "
+        "the rev that produces the change, or the plan is genuinely missing "
+        "them."
     )
     assert not unknown, (
         f"workstreams claim issues the snapshot does not know: {unknown}. "
-        f"Snapshot dated {OPEN_ISSUES_DATE}. Closed or renumbered? Refresh at "
-        "the ceremony."
+        f"Snapshot dated {OPEN_ISSUES_DATE}. Closed or renumbered? Refresh "
+        "OPEN_ISSUES in the rev that produced the plan change."
     )
