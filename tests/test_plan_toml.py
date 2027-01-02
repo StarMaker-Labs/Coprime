@@ -43,6 +43,13 @@ nothing went red, which is the only reason it survived four reviews. Found by
 Rory Matsuda, raised by Konrad Ebel, owned by me. Recorded here because a
 change that crosses an edge with nothing declared about it belongs in the file
 it crossed, not only in a review thread.
+
+Rev 8, the snapshot constant, corrected in the review that found it (Konrad,
+PR #30). Rev 6 added four numbers and mapped one, and wrote a coverage line the
+gap check in this very file contradicted on the same commit. Rev 8 moves both
+sides: `#30`, `#31` and `#26` are pull requests and leave the count, `#29` is a
+real issue and is mapped to WS-6, and WS-2 stops claiming 26 so the unknown
+check goes green on its own merits rather than by arithmetic.
 """
 
 import tomllib
@@ -59,13 +66,16 @@ PLAN_PATH = Path(__file__).resolve().parents[1] / "process" / "plan.toml"
 # broken its own checker in the same diff that broke it, which is a different
 # animal from a checker red for reasons that are already on master.
 #
-# Known limitation, recorded rather than fixed: OPEN_ISSUES_DATE has been
-# 2027-01-01 across two revisions, so the date field currently carries no
-# information about staleness. Noted by Amanda in the rev 5 review.
+# Rev 8 (Konrad): pull requests are not issues and never enter this count —
+# #16, #19, #26, #28, #30, #31, #32 are pull requests, and #26 is closed by
+# #28. A snapshot dated the day an issue closed that still contains it is not
+# a snapshot, it is a habit.
+#
+# OPEN_ISSUES_DATE carries staleness information for the first time here.
 OPEN_ISSUES = frozenset({
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 22, 24,
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 22, 24, 29,
 })
-OPEN_ISSUES_DATE = "2027-01-01"
+OPEN_ISSUES_DATE = "2027-01-02"
 
 REQUIRED_FIELDS = ("id", "lead", "goal", "confidence")
 VALID_CONFIDENCE = frozenset({"green", "amber", "red"})
