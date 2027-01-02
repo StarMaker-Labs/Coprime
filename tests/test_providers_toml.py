@@ -5,20 +5,14 @@ These checks are the machine half of the control.
 
 check_registered_provider_has_table exists because Firecrawl landed in PR #19
 with no table and nothing said anything. I noticed. That is not a control.
+check_firecrawl_budget exists because test_providers_toml_parses.py held the
+only asserted copy of firecrawl's retry budget, and that file is gone.
 
-On the enumeration, since three of us have now got it wrong:
-
-`coprime.providers.PROVIDERS` is a `coprime.registry.Registry`. It is not a
-mapping, it is not callable, and it has no `keys()` and no `_names`. What it
-has is `names()` — a method, returning a list, which `resolve()` uses
-internally to build its own "(registered: ...)" message. The registry has
-always been able to enumerate itself; nothing was asking it to.
-
-Every accessor call is wrapped in (TypeError, AttributeError), because
-AttributeError is what a non-mapping raises and it must not escape the
-handler. A check that cannot see the registry says so and steps aside.
-Silence is indistinguishable from a pass, and so is a build that fails
-naming the wrong module.
+`coprime.providers.PROVIDERS` is a `coprime.registry.Registry`: not a mapping,
+not callable, no `keys()`, no `_names`. It has `names()`, a method returning a
+list. Accessor calls are wrapped in (TypeError, AttributeError), because
+AttributeError is what a non-mapping raises. A check that cannot see the
+registry says so and steps aside; silence is indistinguishable from a pass.
 """
 
 import pathlib
@@ -38,13 +32,9 @@ def load():
 
 
 def registered_provider_names():
-    """Every name in the PROVIDERS registry, or a reason string if we cannot.
-
-    `coprime/providers/__init__.py` runs discover() at import time, and a
-    provider module that fails to import lands in DEGRADED and never
-    registers. So this is the set of providers we can actually see, not the
-    set of modules on disk. Narrower than it looks, and honest about it.
-    """
+    """Every name in the PROVIDERS registry, or a reason string if we cannot:
+    discover() runs at import time and a module that fails to import never
+    registers."""
     try:
         from coprime.providers import PROVIDERS as registry
     except Exception as error:  # noqa: BLE001 — any import failure is a skip
@@ -86,8 +76,7 @@ def check_owner_per_provider(cfg):
             f"provider {name!r} owner must be one string, not a list"
         )
         assert owner.strip().lower() not in NOT_A_OWNER, (
-            f"provider {name!r} owner is {owner!r}; 'the team' does not get "
-            "the page"
+            f"provider {name!r} owner is {owner!r}; not an owner"
         )
 
 
@@ -97,8 +86,8 @@ def check_deadline_on_enabled(cfg):
         if not table.get("enabled"):
             continue
         assert table.get("deadline_ms") is not None or defaults.get("deadline_ms") is not None, (
-            f"provider {name!r} is enabled with no deadline_ms, and [defaults] "
-            "does not supply one: infer() is unbounded"
+            f"provider {name!r} is enabled with no deadline_ms and [defaults] "
+            "supplies none: infer() is unbounded"
         )
 
 
@@ -137,15 +126,10 @@ def check_enablement_gate_recorded(cfg):
 
 
 def check_registered_provider_has_table(cfg):
-    """Every name in the registry has a table here.
-
-    A registered provider with no table takes traffic with no deadline, no
-    breaker, no owner and no budget, and check_owner_per_provider cannot see
-    the gap because it only inspects providers already in the file.
-
-    No exception for available() == False. `template` has a table and costs
-    us nothing.
-    """
+    """Every name in the registry has a table here. A registered provider with
+    no table takes traffic with no deadline, no breaker, no owner and no
+    budget. No exception for available() == False: `template` has a table and
+    costs us nothing."""
     registry = registered_provider_names()
     if isinstance(registry, str):
         print(f"note: check_registered_provider_has_table SKIPPED — {registry}")
@@ -171,14 +155,34 @@ def check_firecrawl_is_off_until_gate_met(cfg):
         )
 
 
-def check_alert_runbooks_exist(cfg):
-    """Every alert names a runbook, and the runbook is on disk.
+def check_firecrawl_budget(cfg):
+    """Three numbers, one fact. Moved here from the parsable file that held the
+    only asserted copy of firecrawl's retry budget."""
+    table = cfg["providers"]["firecrawl"]
+    assert table.get("retries") == 0, (
+        "firecrawl retries is not 0: a rate-limited scrape is not a transient "
+        "fault, and a retry doubles what the router waits"
+    )
+    assert table.get("deadline_ms") == 20000, (
+        "firecrawl deadline_ms must match the provider's TIMEOUT_SECONDS: the "
+        "table bounds a call the provider thinks is still running"
+    )
+    gate = table.get("enablement") or {}
+    assert gate.get("gate_window_days") == 14, (
+        "firecrawl gate_window_days is not 14: that is a different gate, and "
+        "nobody agreed to it"
+    )
+    orders = {n: t["shed_order"] for n, t in cfg["providers"].items()}
+    assert orders["firecrawl"] > orders[LOCAL], (
+        "firecrawl must shed strictly ahead of local: a dead scrape endpoint "
+        "that sheds last takes the reference answer down with it"
+    )
 
-    This has been passing on nothing: the block was written as YAML under a
-    single-bracket header, so `cfg["alerts"]` was a string and the loop over
-    it iterated characters. Fixed by [[alerts]]. This is its first honest
-    result.
-    """
+
+def check_alert_runbooks_exist(cfg):
+    """Every alert names a runbook, and the runbook is on disk. This was
+    passing on nothing until [[alerts]]: `cfg["alerts"]` was a string and the
+    loop over it iterated characters."""
     alerts = cfg.get("alerts")
     assert isinstance(alerts, list), (
         "alerts must be a list of tables ([[alerts]]). A string here means the "
@@ -250,6 +254,7 @@ CHECKS = [
     check_enablement_gate_recorded,
     check_registered_provider_has_table,
     check_firecrawl_is_off_until_gate_met,
+    check_firecrawl_budget,
     check_alert_runbooks_exist,
     check_integrity_block,
     check_authority_pointers,
@@ -258,9 +263,9 @@ CHECKS = [
 
 
 def test_providers_toml_invariants():
-    """Thirteen checks, in order, against a file that must parse.
+    """Fourteen checks, in order, against a file that must parse.
 
-    Deliberately one test rather than thirteen: the first thing this file
+    Deliberately one test rather than fourteen: the first thing this file
     caught was a TOMLDecodeError inside a parametrised run, and a decode error
     reports as a failing check with no check name in it. Parsing once, up
     here, means a syntax error says it is a syntax error.
