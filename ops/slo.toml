@@ -1,5 +1,11 @@
 # Service level objectives. Owner: Mark Jansen, Planetary Infrastructure.
 # Incidents to date: none. This should not be read as evidence of reliability.
+#
+# Reverse pointer (required by tests/test_providers_toml.py::check_authority_pointers,
+# promised by the [authority] block in ops/providers.toml): ops/providers.toml is
+# authoritative for everything operational — deadline_ms, retries, breaker, shed_order,
+# capabilities, enablement. This file is authoritative for owner and error_budget, and
+# where they disagree on owner or budget, providers.toml is the copy and is wrong.
 
 [capacity]
 observed_peak_quantities = 100
