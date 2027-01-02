@@ -13,13 +13,19 @@
 #
 # Boundary B-6 in security/THREAT_MODEL.md: after the router reads this, a merge
 # changes which providers take traffic with no deploy. And it has to *parse* to
-# be any of the above — tests/test_providers_toml.py parses once, up front, and
-# raises on a decode error, because unparseable and absent look identical from
-# every metric.
+# be any of the above — tests/test_providers_toml_parses.py fails on a parse
+# error, because unparseable and absent look identical from every metric. Both
+# tests/test_providers_toml.py and tests/test_provider_inventory.py read this file
+# through tomllib, so a parse error is a red test and not a shrug.
 #
 # (Rory, #23 rev 2: prose was tightened in rev 1 to fit the file cap while
 # adding two Agnes tables. The cap did not actually bind, so the `local` notes
 # line is restored to its full form. No rule changed, no key changed.)
+#
+# (Rory, #28 rev 2: the two Agnes table headers are quoted. A dot in a bare TOML
+# key is a path separator, so [providers.agnes-3.1-flash] was parsing as a table
+# `agnes-3` holding `1` holding `flash`, and both Agnes tables had been nested
+# since #21. Keys and values unchanged; the shape is what changed.)
 
 schema = 1
 updated = "2027-01-01T00:00:00Z"   # human note. Untrusted. See [integrity].
@@ -100,7 +106,7 @@ notes = "available() returns False. Nothing to supervise until someone fills it 
 # test_agnes_flash_provider.py::test_deadline_matches_the_supervision_table.
 # 300s x 2 attempts + 1s backoff was 601s worst case on the router's clock for
 # the tier whose whole reason for existing is being cheap.
-[providers.agnes-3.1-flash]
+[providers."agnes-3.1-flash"]
 owner = "rory.matsuda"
 enabled = false                  # no endpoint in the environment, so available() is False
 capabilities = ["image", "audio", "video", "speech", "text"]
@@ -112,12 +118,12 @@ shed_order = 110                 # first to shed: it is the head of the chain
 budget_error_rate = 0.05         # a miss is a fallthrough to agnes-3.1-pro, not an outage
 notes = "Chain is flash -> agnes-3.1-pro -> minicpm-o -> local. Never canonical."
 
-[providers.agnes-3.1-flash.shedding]
+[providers."agnes-3.1-flash".shedding]
 max_inflight = 32
 queue_depth = 64
 queue_wait_ms = 500
 
-[providers.agnes-3.1-flash.enablement]
+[providers."agnes-3.1-flash".enablement]
 gate_met = false
 gate_window_days = 14
 error_rate_p99 = 0.05
@@ -128,13 +134,13 @@ notes = "An endpoint in the environment and this gate. enabled = true is a decis
 # agnes-3.1-pro — PR #21. The 1M-context reasoning tier, second in the chain.
 # Registered without a table since #21 (Amanda's #22), which is why
 # check_registered_provider_has_table has been red on master.
-[providers.agnes-3.1-pro]
+[providers."agnes-3.1-pro"]
 owner = "rory.matsuda"
 enabled = false
 capabilities = ["image", "audio", "video", "speech", "text", "embedding"]
-deadline_ms = 300000             # same 300s as Flash for now; Pro's own
-                                 # REQUEST_TIMEOUT_S is reconciled with its
-                                 # _RUNTIMES table in the family-consistency PR
+deadline_ms = 300000             # == agnes.REQUEST_TIMEOUT_S * 1000. One attempt,
+                                 # one deadline. Asserted by
+                                 # tests/test_agnes_pro_family.py, not by a comment
 retries = 0
 backoff_base_ms = 50
 backoff_jitter = "full"
@@ -142,12 +148,12 @@ shed_order = 105
 budget_error_rate = 0.05
 notes = "Reasoning tier. Falls through to minicpm-o, then local."
 
-[providers.agnes-3.1-pro.shedding]
+[providers."agnes-3.1-pro".shedding]
 max_inflight = 32
 queue_depth = 64
 queue_wait_ms = 500
 
-[providers.agnes-3.1-pro.enablement]
+[providers."agnes-3.1-pro".enablement]
 gate_met = false
 gate_window_days = 14
 error_rate_p99 = 0.05

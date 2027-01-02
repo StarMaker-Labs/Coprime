@@ -12,14 +12,19 @@ be routed by nothing that knows about it.
 
 Fifteen lines of that turned out to be about thirty here, because the file is
 the artifact and the artifact has to say why. The assertion itself is small.
+
+Ines's point 1 on #28 is that this is a measurement rather than a fix: the
+inverse map recovers a *set* of admissible declarations, not a point, and the
+tests below check membership in it. Membership is the cheap half, so it lives
+here; the measurement half — coverage of that set per provider, and risk-cover as
+the threshold moves — lives in evals/boundary_coverage.py, which is a metric and
+not a gate. Both halves are wanted. One of them is a red test.
 """
 from __future__ import annotations
 
 import importlib
 import pathlib
 import tomllib
-
-import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PROVIDERS_DIR = ROOT / "coprime" / "providers"
@@ -108,32 +113,4 @@ def test_every_provider_declares_a_gate_in_flags_toml() -> None:
             f"provider {name!r} routes on flag {flag!r} and {flag!r} appears "
             "nowhere in flags.toml — an ungated provider is switched on by a "
             "merge"
-        )
-
-
-def test_pro_deadline_matches_the_supervision_table() -> None:
-    """Pro carries REQUEST_TIMEOUT_S in code and deadline_ms in the table. One
-    fact, two places, asserted — the same test Flash shipped with in #23."""
-    agnes = importlib.import_module("coprime.providers.agnes")
-    table = _load(PROVIDERS_TOML)["providers"]["agnes-3.1-pro"]
-    assert table["deadline_ms"] == agnes.REQUEST_TIMEOUT_S * 1000
-    # `retries` is retries *after* the first attempt, so one attempt is 0. Same
-    # convention as the Flash table, asserted the same way.
-    assert agnes.MAX_ATTEMPTS == 1
-    assert table["retries"] == agnes.MAX_ATTEMPTS - 1 == 0
-
-
-def test_pro_boundary_is_declared_like_flash() -> None:
-    """#22's fix list, as assertions instead of prose. Both providers must
-    declare supervision at module scope; neither takes a module name from
-    config, an env var, or a request body."""
-    agnes = importlib.import_module("coprime.providers.agnes")
-    flash = importlib.import_module("coprime.providers.agnes_flash")
-    for provider in (agnes, flash):
-        assert provider.MAX_ATTEMPTS == 1
-        assert provider.DEADLINE_MS == provider.REQUEST_TIMEOUT_S * 1000
-        declared = {name for name, _ in provider._RUNTIMES}
-        assert declared == {"agnes_runtime", "transformers_plugin"}, (
-            "the runtime allowlist drifted: a runtime name outside this set is "
-            "a dynamic import with no declared edge"
         )
