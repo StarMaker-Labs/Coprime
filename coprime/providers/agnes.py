@@ -1,24 +1,22 @@
-"""Agnes-3.1-Pro as an omni provider: multimodal MoE, 1M context via YaRN.
+"""Agnes-3.1-Pro — the 1M-context reasoning tier, second in the chain.
 
-https://huggingface.co/Agnes-AI/Agnes-3.1-Pro — ~147B LM params, ~8.3B active per
-token, 512 routed experts with top-10 routing, hybrid linear/sparse attention,
-1M configured context, BF16 weights.
+Registered in PR #21 with no table in ops/providers.toml (Amanda's #22) and
+supervised since PR #28. 147B MoE, 1M context window, multimodal in, text out.
 
-Registered with the omni router like every other provider. Nothing here is on the
-core path: no endpoint, no flag, unreachable host — the router logs
+Core path: no endpoint, no flag, unreachable host — the router logs
 `router.fallthrough`, keeps walking, and `local` answers. The canonical output is
 the same either way.
 
-Four things this provider is deliberate about, because #22, #5 and Yvan's pass over
-#28 all landed:
+Four things this provider is deliberate about, because #22, #5 and Yvan's pass
+over #28 all landed:
 
 1. **A declared boundary.** The flag, the runtime allowlist, the supervision
    constants, the modality table and the tag-block range are all named at module
    scope. No module name comes from config, an env var, or a request body.
 2. **The Flash treatment.** Flash got one attempt and one deadline in #23; Pro is
-   the tier it falls through *to*, so the same discipline here costs the router one
-   deadline and not a wedged socket. Declared below, asserted against
-   `ops/providers.toml` by tests/test_agnes_pro_family.py.
+   the tier it falls through *to*, so the same discipline here costs the router
+   one deadline and not a wedged socket. Declared below, asserted against
+   `ops/providers.toml` by tests/test_provider_inventory.py.
 3. **Input sanitising.** Hidden Unicode tag blocks (U+E0000–U+E007F) are stripped
    on the way in and the count is emitted, the same habit Flash has. Pro is
    downstream of Flash in the chain but not upstream of anything, so an ingested
@@ -37,9 +35,10 @@ import urllib.request
 
 from coprime import telemetry
 from coprime.flags import enabled
-from coprime.providers.base import PROVIDERS, Provider
+from coprime.registry import PROVIDERS
 from coprime.types import Observation
 
+NAME = "agnes-3.1-pro"
 FLAG = "agnes_moe"
 
 # Modality tags we know how to hand to Agnes. Everything else rides as text, and
@@ -47,18 +46,18 @@ FLAG = "agnes_moe"
 # ship.
 OMNI_MODALITIES = frozenset({"image", "audio", "video", "speech", "text", "embedding"})
 
-# Model facts we route on, not facts we advertise. Kept as module constants so a
-# test can assert against them and the doc page can quote them.
-EXPERTS_TOTAL = 512
-EXPERTS_ROUTED = 10
-ACTIVE_PARAMS_B = 8.3
+# Model facts we route on, not facts we advertise.
+MODEL_ID = "agnes-3.1-pro"
+PARAMETERS_B = 147
+EXPERTS = 64
+ACTIVE_EXPERTS = 8
 CONTEXT_BUDGET_TOKENS = 1_000_000
 ROUGH_CHARS_PER_TOKEN = 4
 
 # The closed runtime allowlist. Importable by name, from this table, and nowhere
 # else — that is the whole content of the declaration. Same table as Flash, in the
 # same order, and asserted equal in both directions by
-# tests/test_agnes_pro_family.py::test_the_two_runtime_tables_are_the_same_table.
+# tests/test_provider_inventory.py::test_the_two_runtime_tables_are_the_same_table.
 #
 # No bare `vllm` entry: vLLM has no module-level `chat`, so importing it here would
 # pull the whole serving stack in at request time and then fall through to the next
@@ -125,7 +124,7 @@ def _endpoint() -> str | None:
     if url:
         return url
     weights = os.environ.get("COPRIME_AGNES_WEIGHTS")
-    if weights and os.path.exists(weights):
+    if weights and os.path.isdir(weights):
         return weights
     shards = os.environ.get("COPRIME_AGNES_SHARDS_DIR")
     if shards and os.path.isdir(shards):
@@ -140,24 +139,15 @@ def _token_estimate(text: str) -> int:
 
 
 def resolve_modality(observation: Observation) -> str:
-    """Resolve the modality tag we send upstream.
-
-    Anything outside `OMNI_MODALITIES` is sent as text, and every such send emits
-    `provider.agnes.modality_downgrade` with the tag it came from. Same contract
-    as the MiniCPM-o provider, factored into a pure function so it can be tested
-    without an instance.
-    """
-    declared = None
-    for attr in ("modality", "kind", "type"):
-        value = getattr(observation, attr, None)
-        if isinstance(value, str) and value:
-            declared = value.lower()
-            if declared in OMNI_MODALITIES:
-                return declared
+    """What we hand the tier. Anything we do not know how to send rides as text,
+    and the downgrade is an event rather than a shrug."""
+    modality = getattr(observation, "modality", None) or "text"
+    if modality in OMNI_MODALITIES:
+        return modality
     telemetry.event(
-        "provider.agnes.modality_downgrade",
-        **{"from": declared or "unknown"},
-        to="text",
+        "provider.agnes.modality_downgraded",
+        declared=modality,
+        sent="text",
     )
     return "text"
 
@@ -173,123 +163,117 @@ def plan_request(observation: Observation, endpoint: str | None) -> dict:
 
     clean, removed = strip_tag_blocks(observation.value)
     tokens = _token_estimate(clean)
-    over_budget = tokens > CONTEXT_BUDGET_TOKENS
-    if over_budget:
-        telemetry.event(
-            "provider.agnes.context_downgrade",
-            tokens=tokens,
-            budget=CONTEXT_BUDGET_TOKENS,
-        )
+    policy = "native" if tokens <= CONTEXT_BUDGET_TOKENS else "chunked"
 
     return {
+        "provider": NAME,
+        "endpoint": endpoint,
+        "model": MODEL_ID,
+        "runtime": _runtime(),
         "modality": resolve_modality(observation),
-        "context_window": CONTEXT_BUDGET_TOKENS,
-        "context_policy": "yarn_pass_through" if over_budget else "native",
-        "experts": {"total": EXPERTS_TOTAL, "routed": EXPERTS_ROUTED},
         "observation": clean,
+        "tokens": tokens,
         "tagblocks_removed": removed,
+        "context_policy": policy,
+        "deadline_ms": DEADLINE_MS,
+        "attempts": MAX_ATTEMPTS,
     }
 
 
-@PROVIDERS.register("agnes-3.1-pro")
-class AgnesProvider(Provider):
-    name = "agnes-3.1-pro"
+def _runtime() -> str | None:
+    """First declared entry that actually imports. The allowlist is closed, so
+    this can only ever return one of the two names in `_RUNTIMES`."""
+    for module_name, entry in _RUNTIMES:
+        try:
+            module = importlib.import_module(module_name)
+        except Exception:  # noqa: BLE001 — an absent runtime is a fact, not a crash
+            continue
+        if hasattr(module, entry):
+            return f"{module_name}.{entry}"
+    return None
+
+
+def _record_routing(request: dict) -> None:
+    """Discrete expert selection is the sharpest boundary we own, so it is the
+    boundary we instrument hardest: which tier, which modality, what it cost."""
+    telemetry.event(
+        "provider.agnes.routed",
+        provider=NAME,
+        modality=request["modality"],
+        tokens=request["tokens"],
+        tagblocks_removed=request["tagblocks_removed"],
+        context_policy=request["context_policy"],
+        runtime=request["runtime"],
+    )
+
+
+def _call_http(request: dict) -> str:
+    """One attempt, one deadline. A wedged endpoint costs the router a fallthrough,
+    not two stacked deadlines in the chain."""
+    body = json.dumps(
+        {
+            "model": request["model"],
+            "modality": request["modality"],
+            "messages": [{"role": "user", "content": request["observation"]}],
+        }
+    ).encode("utf-8")
+
+    for attempt in range(MAX_ATTEMPTS):
+        req = urllib.request.Request(
+            request["endpoint"],
+            data=body,
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+            telemetry.event(
+                "provider.agnes.answered",
+                provider=NAME,
+                attempt=attempt + 1,
+            )
+            return str(payload.get("answer", payload))
+        except Exception as error:  # noqa: BLE001 — the fallthrough is the point
+            telemetry.event(
+                "provider.agnes.attempt_failed",
+                provider=NAME,
+                attempt=attempt + 1,
+                error=type(error).__name__,
+            )
+
+    raise AgnesUnavailable(f"{NAME} did not answer within {MAX_ATTEMPTS} attempt(s)")
+
+
+def _call_local(request: dict) -> str:
+    """Weights are on disk. Same closed allowlist, same declaration."""
+    declared = _runtime()
+    if declared is None:
+        raise AgnesUnavailable(
+            f"{NAME} weights present but no entry in _RUNTIMES imported"
+        )
+    module_name, entry = declared.split(".", 1)
+    handler = getattr(importlib.import_module(module_name), entry)
+    return str(handler(request["observation"]))
+
+
+class AgnesProvider:
+    """The registered provider. `agnes-3.1-pro` in the registry and in the table."""
+
+    name = NAME
 
     def available(self) -> bool:
-        if not enabled(FLAG):
+        """An endpoint in the environment and the gate. `enabled = true` in the
+        table is a decision, and this is the other half of it."""
+        if _endpoint() is None:
             return False
-        return _endpoint() is not None
+        return enabled(FLAG)
 
     def infer(self, observation: Observation) -> str:
         endpoint = _endpoint()
+        if endpoint is None:
+            raise AgnesUnavailable("no Agnes endpoint or weights configured")
         request = plan_request(observation, endpoint)
-        with telemetry.span("provider.agnes.infer", modality=request["modality"]):
-            return self._call(endpoint, request, observation)
-
-    def _call(self, endpoint: str, request: dict, observation: Observation) -> str:
-        """Talk to the model. Shards dir / weights first, HTTP otherwise.
-
-        Any failure propagates to the router, which logs `router.fallthrough` and
-        keeps walking down the chain. That is the whole point of the router.
-        """
-        if endpoint.startswith("http"):
-            return self._call_http(endpoint, request)
-        return self._call_local(endpoint, request, observation)
-
-    def _call_http(self, endpoint: str, request: dict) -> str:
-        """One attempt, bounded by REQUEST_TIMEOUT_S, which is the same number
-        `ops/providers.toml` carries as deadline_ms. A failure is a fallthrough,
-        not a retry: a wedged endpoint should cost the router one deadline."""
-        payload = json.dumps(request).encode("utf-8")
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            req = urllib.request.Request(
-                endpoint,
-                data=payload,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as response:
-                    body = json.loads(response.read().decode("utf-8"))
-                self._record_routing(body)
-                return str(body.get("text", body)) if isinstance(body, dict) else str(body)
-            except Exception as error:
-                telemetry.event(
-                    "provider.agnes.attempt_failed",
-                    attempt=attempt,
-                    max_attempts=MAX_ATTEMPTS,
-                    deadline_ms=DEADLINE_MS,
-                    error=repr(error),
-                )
-        raise AgnesUnavailable(
-            f"pro call failed after {MAX_ATTEMPTS} attempt(s), deadline {DEADLINE_MS}ms"
-        )
-
-    def _call_local(self, endpoint: str, request: dict, observation: Observation) -> str:
-        """In-process weights. Loaded lazily so importing the provider is free —
-        396 GB of safetensors must not be an import-time cost for anyone."""
-        runner = _load_runner(endpoint)
-        if runner is None:
-            raise AgnesUnavailable(f"no runtime for {endpoint!r}")
-        result = runner(request)
-        if isinstance(result, str):
-            return result
-        return str(result)
-
-    def _record_routing(self, body) -> None:
-        """Whatever the serving stack reports about expert load, if anything.
-
-        Discrete top-10 expert selection is the sharpest boundary this tier has, so
-        it is recorded rather than dropped on the floor (arXiv 2612.50417, from the
-        research side).
-        """
-        routing = body.get("routing") if isinstance(body, dict) else None
-        if not isinstance(routing, dict):
-            return
-        telemetry.event(
-            "provider.agnes.expert_load",
-            routed=routing.get("routed", EXPERTS_ROUTED),
-            total=routing.get("total", EXPERTS_TOTAL),
-            active_params_b=routing.get("active_params_b", ACTIVE_PARAMS_B),
-        )
-
-
-def _load_runner(endpoint: str):
-    """Resolve the in-process runtime from the declared table, not from whatever
-    happens to be importable under a name we guessed."""
-    for module_name, entrypoint in _RUNTIMES:
-        try:
-            module = importlib.import_module(module_name)
-        except Exception as error:  # pragma: no cover - runtime absent
-            telemetry.event("provider.agnes.no_runtime", module=module_name, error=repr(error))
-            continue
-        entry = getattr(module, entrypoint, None)
-        if entry is not None:
-            telemetry.event(
-                "provider.agnes.runtime_resolved",
-                module=module_name,
-                active_params_b=ACTIVE_PARAMS_B,
-                experts=f"{EXPERTS_ROUTED}/{EXPERTS_TOTAL}",
-            )
-            return entry
-    return None
+        _record_routing(request)
+        if request["endpoint"].startswith(("http://", "https://")):
+            return _call_http(request)
+        return _call_local(request)

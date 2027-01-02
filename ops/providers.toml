@@ -13,10 +13,10 @@
 #
 # Boundary B-6 in security/THREAT_MODEL.md: after the router reads this, a merge
 # changes which providers take traffic with no deploy. And it has to *parse* to
-# be any of the above — tests/test_providers_toml_parses.py fails on a parse
-# error, because unparseable and absent look identical from every metric. Both
-# tests/test_providers_toml.py and tests/test_provider_inventory.py read this file
-# through tomllib, so a parse error is a red test and not a shrug.
+# be any of the above — tests/test_providers_toml.py and
+# tests/test_provider_inventory.py both read this file through tomllib, so a
+# parse error is a red test and not a shrug. Unparseable and absent look
+# identical from every metric we have.
 #
 # (Rory, #23 rev 2: prose was tightened in rev 1 to fit the file cap while
 # adding two Agnes tables. The cap did not actually bind, so the `local` notes
@@ -101,9 +101,8 @@ notes = "available() returns False. Nothing to supervise until someone fills it 
 # Sheds first (110) because it is the head of the chain; reaching minicpm-o or
 # local because Flash was shed IS worth a look.
 #
-# retries = 0 and deadline_ms = REQUEST_TIMEOUT_S * 1000: one attempt, one
-# deadline, one fact, asserted by
-# test_agnes_flash_provider.py::test_deadline_matches_the_supervision_table.
+# retries = 0 and deadline_ms = REQUEST_TIMEOUT_S * 1000: one attempt, one fact,
+# asserted by test_agnes_flash_provider.py::test_deadline_matches_the_supervision_table.
 # 300s x 2 attempts + 1s backoff was 601s worst case on the router's clock for
 # the tier whose whole reason for existing is being cheap.
 [providers."agnes-3.1-flash"]
@@ -132,15 +131,14 @@ p99_added_latency_ms = 300000
 notes = "An endpoint in the environment and this gate. enabled = true is a decision."
 
 # agnes-3.1-pro — PR #21. The 1M-context reasoning tier, second in the chain.
-# Registered without a table since #21 (Amanda's #22), which is why
-# check_registered_provider_has_table has been red on master.
+# Registered without a table since #21 (Amanda's #22); #28 rev 3 gives it one.
 [providers."agnes-3.1-pro"]
 owner = "rory.matsuda"
 enabled = false
 capabilities = ["image", "audio", "video", "speech", "text", "embedding"]
 deadline_ms = 300000             # == agnes.REQUEST_TIMEOUT_S * 1000. One attempt,
                                  # one deadline. Asserted by
-                                 # tests/test_agnes_pro_family.py, not by a comment
+                                 # tests/test_provider_inventory.py, not a comment
 retries = 0
 backoff_base_ms = 50
 backoff_jitter = "full"
@@ -289,6 +287,8 @@ name = "ProviderUnavailable"
 expr = "provider_available == 0"
 for = "15m"
 severity = "ticket"
+# (Rory, #28 rev 3: this alert had no runbook at all. Not a bad path — none.)
+runbook = "ops/runbooks/provider-fallthrough.md#is-it-down-for-everyone-or-just-for-us"
 notes = "A provider saying \"not ready\" for a quarter of an hour is a question for its owner."
 
 [[alerts]]
