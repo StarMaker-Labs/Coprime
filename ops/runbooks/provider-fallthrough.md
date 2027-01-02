@@ -3,10 +3,17 @@
 *Owner: Mark Jansen, Planetary Infrastructure* · *Config: `ops/providers.toml`* · *Objectives: `ops/slo.toml`*
 
 > **Deep-links are the contract.** Every `[[alerts]]` entry in
-> `ops/providers.toml` points at a `#heading` in this file, and
-> `tests/test_providers_toml.py` verifies both the path and the heading. A
-> heading below is therefore part of the alert table: rename one and you change
-> what pages read, so make the rename in the same PR as the alert.
+> `ops/providers.toml` points at a `#heading` in this file — path *and*
+> heading, both required — and `tests/test_providers_toml.py` verifies both.
+> A heading below is therefore part of the alert table: rename one and you
+> change what pages read, so make the rename in the same PR as the alert.
+>
+> **Slug rule, stated once here and implemented once in the test as
+> `heading_slug()`:** lowercase; every character that is not alphanumeric or a
+> space becomes a separator; each run of separators collapses to exactly one
+> `-`. `Is it down for everyone, or just for us?` →
+> `is-it-down-for-everyone-or-just-for-us`. One decoder, so the check and the
+> page can never disagree about which value the link carries.
 
 The router already falls through. That means a broken provider is a latency
 problem before it is a correctness problem, and a latency problem is easy to
