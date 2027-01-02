@@ -44,12 +44,16 @@ Rory Matsuda, raised by Konrad Ebel, owned by me. Recorded here because a
 change that crosses an edge with nothing declared about it belongs in the file
 it crossed, not only in a review thread.
 
-Rev 6 also, one constant. The snapshot goes to twenty-one and the date moves
-to 2027-01-02, which is the first revision in which OPEN_ISSUES_DATE carries
-any information about staleness at all. Amanda noted in the rev 5 review that
-it had been 2027-01-01 across two revisions and therefore said nothing; that
-limitation is recorded in the plan's coverage block and it is now closed
-rather than fixed quietly.
+Rev 7, the snapshot constant, corrected in the review that found it (Konrad,
+PR #30). Rev 6 added four numbers and mapped one, and wrote a coverage line
+that the gap check in this very file contradicted on the same commit.
+`#30` and `#31` are pull requests and leave the count; `#29` is a real issue
+and is now mapped to WS-6 in the plan, per Ines. `#26` stays for a reason
+worth stating, because the snapshot test has two assertions and not one: drop
+a number from the constant while a workstream still claims it and the gap
+check becomes the unknown check, which is a red test traded for a red test
+rather than a red test resolved. Konrad's number is 18. The one-number
+difference is #26, and it is open between us in the WS-2 notes.
 """
 
 import tomllib
@@ -66,11 +70,16 @@ PLAN_PATH = Path(__file__).resolve().parents[1] / "process" / "plan.toml"
 # broken its own checker in the same diff that broke it, which is a different
 # animal from a checker red for reasons that are already on master.
 #
-# Rev 6 closes the known limitation recorded here by Amanda: the date had been
-# 2027-01-01 across two revisions, so it carried no staleness information.
+# Rev 7, and the rule this constant keeps breaking a second time (Konrad):
+# pull requests are not issues and never enter this count. #16, #19, #26,
+# #28, #30, #31, #32 are pull requests. #26 is in dispute — it appears in the
+# open-issues list and WS-2 claims it, so it stays until Konrad says which he
+# reads, and then this constant moves with his answer.
+#
+# OPEN_ISSUES_DATE carries staleness information for the first time here.
 OPEN_ISSUES = frozenset({
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 22, 24,
-    26, 29, 30, 31,
+    26, 29,
 })
 OPEN_ISSUES_DATE = "2027-01-02"
 

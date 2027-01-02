@@ -3,14 +3,19 @@
 #
 # Every open issue maps to exactly one workstream via `issues`. If an issue
 # has no workstream it is not in the plan, and coverage measures that gap.
-# Updated by the alignment ceremony. Last updated 2027-01-02, rev 6, after
-# PR #28 merged and retired WS-3's amber.
+# Updated by the alignment ceremony. Last updated 2027-01-02, rev 7, after
+# the reviews of PR #30 by Konrad and Ines.
 #
 # Machine-checked by tests/test_plan_toml.py. Contract in prose, enforced by
 # test — the same shape Mark applied to ops/providers.toml in PR #17.
 #
 # Write access: anyone. The file has to parse, stay acyclic, and keep every
 # issue in exactly one workstream to pass CI, whoever wrote it.
+#
+# Rev 7, per Konrad's review of #30: this file does one job. The follow-up
+# table left it for an issue, D-001 left it for its own PR, and what remains
+# here is pointers, workstreams and the snapshot. A table in a comment is not
+# data; it is a comment shaped like data.
 
 [[workstream]]
 id = "WS-1"
@@ -34,7 +39,7 @@ confidence = "green"
 # the edge to us. We keep nothing.
 depends_on = []
 issues = [2, 9, 26]
-notes = "Goal met at two providers (#16), met again at three with Agnes-3.1-Flash (#23). Goal statement kept as written; Rory to propose the next one at the alignment ceremony and has claimed it in the review of PR #25. #23 also fixed the boundary shape WS-3 asked for in rev 3 — declared boundary, ops/providers.toml table, one attempt, one deadline. Rev 5 split, per Rory and agreed by Konrad, Yvan, Lauren and Amanda: the #22 finding sits in WS-3, the #22 fix sits here, because the fix is on this surface. Same split as #20 — WS-6 supervises the provider, the provider is WS-2's. Rev 6: #26 mapped here (the inverse boundary assertion and the Flash treatment for Pro), which is the fix half of the same split, and the assertion that enforces it is WS-3's evidence for its retirement. Rory to file the inverse boundary assertion as the follow-up, with an owner. Filed: F-1."
+notes = "Goal met at two providers (#16), met again at three with Agnes-3.1-Flash (#23). Goal statement kept as written; Rory to propose the next one at the alignment ceremony and has claimed it in the review of PR #25. #23 also fixed the boundary shape WS-3 asked for in rev 3 — declared boundary, ops/providers.toml table, one attempt, one deadline. Rev 5 split, per Rory and agreed by Konrad, Yvan, Lauren and Amanda: the #22 finding sits in WS-3, the #22 fix sits here, because the fix is on this surface. Same split as #20 — WS-6 supervises the provider, the provider is WS-2's. Rev 6: #26 mapped here, which is the fix half of the same split, and the assertion that enforces it is WS-3's evidence for its retirement.\n\nRev 7, one open question to Konrad and it decides the snapshot rather than this line: does #26 read as an open issue or as a pull request that closed? #28 merged against it. Either answer is fine; the constant in tests/test_plan_toml.py moves with it, and I would rather move it with Konrad than around him."
 
 [[workstream]]
 id = "WS-3"
@@ -44,7 +49,7 @@ goal = "Every boundary modelled"
 confidence = "green"
 depends_on = ["WS-2"]
 issues = [5, 11, 22]
-notes = "Moved red -> amber 2027-01-01 on the strength of #17 (budgets, timeouts, breakers, runbook, on-call, B-6). Accepted by the lead, not imposed by the plan. Returns to red if a provider lands with no ops/providers.toml entry and no [enablement] gate. Rev 4: that condition occurred once — #22, Agnes-3.1-Pro merged with no boundary, no supervision and a runtime dynamic import. Rev 5 recorded what retires it.\n\n**Rev 6 — amber -> green, with the reason retired beside it.** Retired because the omni layer now has a declared boundary on every registered tier, asserted from both ends: every module in `coprime/providers/` has a supervision table, an owner and a gate (`tests/test_provider_inventory.py`, part 1), and the two Agnes tiers assert their shared declarations against each other rather than against a comment (part 2). Delivered in #28 from #26, alongside the quoted TOML keys that turned out to be five red tests under one dot. Not green because traffic landed — both tiers are dark — green because the thing that used to be able to land dark and unknown now cannot. (Rory, review of #28; used as written.)\n\nThe softening, which is mine and belongs in the status line rather than in a review: this is green on the strength of an assertion, not of a boundary that has carried traffic. B-5 is still the least assessed boundary in the registry — local, leetcode/ inputs, the parser — and it is still named by the lead herself. Green is the correct colour. It is not the same green as WS-6's.\n\nLeast assessed boundary is still B-5 (local, leetcode/ inputs, the parser) — the thing the amber was standing on. Nwakamma, arXiv 2612.50961: overlong input cuts the head of the window and the program answers anyway, no error. Our rules live at the head of the input. We do not yet know whether anything truncates; 'we do not yet know' is the finding. Threat model entry owner: Amanda.\n\nRetirement condition as the lead wrote it in rev 5, for the record: enumerate coprime/providers/*.py minus __init__.py, _template.py, base.py; every remaining module must have a table in ops/providers.toml with an owner, and an [enablement] gate in flags.toml; a module with no table fails. Shipped in #28. Amanda to confirm the condition is met as written, or name what is still open.\n\nFollow-ups carried here: F-1, F-2, F-3, F-6."
+notes = "Moved red -> amber 2027-01-01 on the strength of #17 (budgets, timeouts, breakers, runbook, on-call, B-6). Accepted by the lead, not imposed by the plan. Returns to red if a provider lands with no ops/providers.toml entry and no [enablement] gate. Rev 4: that condition occurred once — #22, Agnes-3.1-Pro merged with no boundary, no supervision and a runtime dynamic import. Rev 5 recorded what retires it.\n\n**Rev 6 — amber -> green, with the reason retired beside it.** Retired because the omni layer now has a declared boundary on every registered tier, asserted from both ends: every module in `coprime/providers/` has a supervision table, an owner and a gate (`tests/test_provider_inventory.py`, part 1), and the two Agnes tiers assert their shared declarations against each other rather than against a comment (part 2). Delivered in #28 from #26, alongside the quoted TOML keys that turned out to be five red tests under one dot. Not green because traffic landed — both tiers are dark — green because the thing that used to be able to land dark and unknown now cannot. (Rory, review of #28; used as written.)\n\nThe softening, which is mine and belongs in the status line rather than in a review two scrolls down: this is green on the strength of an assertion, not of a boundary that has carried traffic. Least assessed boundary is still B-5 — local, leetcode/ inputs, the parser — and it is still named by the lead herself. Green is the correct colour. It is not the same green as WS-6's. (Rev 7: the duplicate B-5 sentence that followed this paragraph is deleted; the softening supersedes it, per Konrad and Ines.)\n\nNwakamma, arXiv 2612.50961: overlong input cuts the head of the window and the program answers anyway, no error. Our rules live at the head of the input. We do not yet know whether anything truncates; 'we do not yet know' is the finding. Threat model entry owner: Amanda.\n\nRetirement condition as the lead wrote it in rev 5, for the record: enumerate coprime/providers/*.py minus __init__.py, _template.py, base.py; every remaining module must have a table in ops/providers.toml with an owner, and an [enablement] gate in flags.toml; a module with no table fails. Shipped in #28. Amanda to confirm the condition is met as written, or name what is still open.\n\nFollow-ups F-1, F-2, F-6 are in the follow-up issue, not here."
 
 # WS-4 depends on WS-1, WS-2 and WS-3. #14 (names above Ultra) is a pending
 # decision, not a dependency edge; it is tracked as a decision and deliberately
@@ -68,7 +73,7 @@ goal = "Answering the same question costs fewer moving parts than it did"
 confidence = "amber"
 depends_on = []
 issues = [3, 10]
-notes = "Rev 5: the goal field is answered, in one line, after Konrad and Amanda both declined to write it for me. It is checkable against #3 and #10, which are both his. Konrad to confirm or overwrite; it enters the plan when it is true, not when the field is needed. Carries two of Konrad's findings, which is the strongest evidence yet that the workstream was the right call. Rev 6: Konrad deleted tests/test_providers_toml_parses.py as a duplicate, and #28 then demonstrated it was the only test in the repo that ever found the dot. The deletion was correct on intent and wrong on evidence, and the evidence arrived two hours later in a PR by the person who lost the argument. That is D-001 and it does not need reopening #27; it needs a decision record, which is F-0 and lands as its own PR."
+notes = "Rev 5: the goal field is answered, in one line, after Konrad and Amanda both declined to write it for me. It is checkable against #3 and #10, which are both his. Konrad to confirm or overwrite; it enters the plan when it is true, not when the field is needed. Carries two of Konrad's findings, which is the strongest evidence yet that the workstream was the right call. Rev 6: Konrad deleted tests/test_providers_toml_parses.py as a duplicate, and #28 then demonstrated it was the only test in the repo that ever found the dot. Correct on intent, wrong on evidence, and the evidence arrived two hours later in a PR by the person who lost the argument. That is D-001. Rev 7: the plan records only that a workstream lost a test and that the decision is recorded elsewhere; the reasoning leaves this file for its own PR, per Konrad."
 
 [[workstream]]
 id = "WS-6"
@@ -77,8 +82,8 @@ lead = "Mark"
 goal = "Capacity, supervision and drills are all written down before they are needed"
 confidence = "green"
 depends_on = ["WS-2"]
-issues = [8]
-notes = "New 2027-01-01. Absorbs the ops work from #17. Delivered so far: supervision and the registry-table assertion (#20). Drills: the drill is WS-6, and a gap the drill discovers is a finding in WS-3. Both halves written down so the first drill is neither counted twice nor not at all. Open at steering: no dependency on WS-3, which supervises this surface. Rev 5: the registry assertion is the half that runs in the wrong direction. Rev 6: #28 closed the other direction, so the class is closed from both ends and the assertion is now a pair. Carries F-4 and F-5, all five items of the runbook-anchor pass, owner mark.jansen — including the runbook for ProviderUnavailable rather than a comment in a toml file saying *none, apparently*."
+issues = [8, 29]
+notes = "New 2027-01-01. Absorbs the ops work from #17. Delivered so far: supervision and the registry-table assertion (#20). Drills: the drill is WS-6, and a gap the drill discovers is a finding in WS-3. Both halves written down so the first drill is neither counted twice nor not at all. Open at steering: no dependency on WS-3, which supervises this surface. Rev 5: the registry assertion is the half that runs in the wrong direction. Rev 6: #28 closed the other direction, so the class is closed from both ends and the assertion is now a pair. Rev 7: #29 mapped here, per Ines — a real issue with a real supply-chain gate in it, and it was the one of the four rev-6 additions that was actually an issue. F-4 and F-5 (the runbook-anchor pass, five items, owner mark.jansen, including the runbook for ProviderUnavailable rather than a comment in a toml file saying *none, apparently*) are in the follow-up issue."
 
 [[workstream]]
 id = "WS-7"
@@ -98,7 +103,7 @@ goal = "Findings become decisions, and decisions get written down"
 confidence = "amber"
 depends_on = ["WS-1"]
 issues = [1, 12]
-notes = "New 2027-01-01. Split from WS-1 so that work which cannot be estimated stops setting the release workstream's colour. Reclassification, not a downgrade of the release. Rev 6: carries F-3, selective deferral at the omni boundary, as a companion to #12."
+notes = "New 2027-01-01. Split from WS-1 so that work which cannot be estimated stops setting the release workstream's colour. Reclassification, not a downgrade of the release. Rev 6: carries F-3, selective deferral at the omni boundary, as a companion to #12 — now in the follow-up issue."
 
 [[workstream]]
 id = "WS-0"
@@ -108,36 +113,22 @@ goal = "The plan and reality agree"
 confidence = "green"
 depends_on = []
 issues = [4, 15]
-notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per Amanda — a cross-cutting workstream that blocks is a cross-cutting workstream with a veto. Rev 6: the follow-up table below is the first piece of plan-owned action tracking that is not a cadence action, and it is here because an action item with no owner does not exist."
+notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per Amanda — a cross-cutting workstream that blocks is a cross-cutting workstream with a veto. Rev 6: plan-owned action tracking, filed as a table in a comment in this file. Rev 7: corrected per Konrad — actions live in an issue with owners and due dates, where a person who is not reading this file at a ceremony can see them, and the plan carries the pointer. An action item with no owner does not exist; an action item nobody can see does not either."
 
-# --- follow-ups ------------------------------------------------------------
+# --- follow-ups: pointer ---------------------------------------------------
 #
-# Filed 2027-01-02 out of the reviews of PR #28. Every row has an owner. Six
-# rows, five with the same owner, which is not a distribution and is recorded
-# here so that when it is obvious in six months it is also obvious now.
+# F-1 through F-6 were filed 2027-01-02 out of the reviews of PR #28 and were
+# carried in rev 6 as a table in a comment here. Konrad's point, accepted in
+# full: nothing parses it, nothing enumerates it, and the file's own header says
+# machine-checked while carrying six rows that no reader of the parsed document
+# can see. They now live in their own issue, one row per follow-up with owner,
+# workstream and due date. The workload observation goes with them — five of
+# six rows have the same owner, which is not a distribution — because it is a
+# statement about work and belongs beside the work.
 #
-# | # | Follow-up | WS | Owner | Due |
-# |---|-----------|----|-------|-----|
-# | F-1 | evals/boundary_coverage.py — Ines §1 (|B^-1|, risk_cover(tau)) and §2 (Providers x {p50, p95, deadline headroom}, before and after) | WS-3 | rory.matsuda, with Ines | 2027-01-04 |
-# | F-2 | [Study] Identifiability of the inverse boundary across the registry. Feeds #22 and #11 | WS-3 | rory.matsuda, with Ines | 2027-01-08 |
-# | F-3 | [RFC] Selective deferral at the omni boundary. Companion to #12 | WS-8 | rory.matsuda | 2027-01-08 |
-# | F-4 | The parse check, cheap form: one test that asserts ops/providers.toml parses and names the exception. D-001's action | WS-6 | rory.matsuda | 2027-01-06 |
-# | F-5 | Runbook-anchor pass, five items: strip the anchor before is_file(); integrity["digest"] -> what the block's notes permit; reverse pointer from ops/slo.toml; runbook for ProviderUnavailable; the anchor pass itself | WS-6 | mark.jansen | 2027-01-06 |
-# | F-6 | A provider module that fails to import is a red test, not a dict entry. Shipped as test_no_provider_module_is_degraded in #28; the row is the plan saying it out loud, because it will be forgotten by February | WS-3 | rory.matsuda | 2027-01-06 |
-#
-# F-1 and F-2 share a workstream, a pair of owners and two days. If they
-# collide, F-1 moves and F-2 does not: F-1 measures something, F-2 studies it,
-# and the measurement goes first.
-#
-# F-0 is not in the table because it is not a follow-up, it is a record:
-# **D-001 — the parses test is deleted; the inventory test does not subsume it
-# (it reads the file through tomllib in its own _load, so it does catch a
-# decode error, but it does so in five places at once rather than in one place
-# that says what went wrong); the cheap form of restoring it is one test that
-# asserts the file parses and names the exception.** Filed on Helen's record in
-# the review of #28, dated 2027-01-02. Lands as its own PR, because a decision
-# log that arrives inside a plan rev is a plan rev with a decision hidden in
-# it. This is the first entry in that log.
+# D-001 left this file at the same time, for the same reason and a different
+# reviewer: it is the first decision record, it gets its own PR, and the plan
+# keeps only the clause in WS-5 that says a workstream lost a test.
 
 # --- coverage -------------------------------------------------------------
 # Read the caveat before you read the number.
@@ -145,14 +136,17 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 # 2027-01-01, before PR #18: 3 of 15 open issues mapped (20%).
 # 2027-01-01, after PR #18:  15 of 15 open issues mapped (100%).
 # 2027-01-02, rev 5:         17 of 17 open issues mapped (100%).
-# 2027-01-02, rev 6:         21 of 21 open issues mapped (100%).
 #
-# All four are correct and they are not the same measurement. The denominators
-# are 15, 17 and 21. Rev 6: #26 and #29 entered the count and four more opened
-# the same morning out of the #28 reviews; nothing exited, because #16 and #19
-# were pull requests and were never in an issue count, and because #28 is a
-# pull request closing #26 and #22 rather than two issues leaving. Two issues
-# entered at rev 5, four at rev 6; none exited at either.
+# Correct, and not the same measurement. Denominators 15 and 17. Rev 6 claimed
+# 21 of 21 and it was false in the commit that wrote it: OPEN_ISSUES gained
+# four numbers and `issues` gained one, so the test printed [29, 30, 31] as the
+# gap and I wrote the line anyway. #30 and #31 are pull requests, and #26 is
+# disputed (see WS-2). Rev 7 takes the constant to 19, maps #29 to WS-6, and
+# names the two pull requests in the constant's comment so the next person does
+# not have to rediscover them. Konrad's number is 18; the one-number difference
+# is #26 and the reason it stays is that the snapshot test has two assertions —
+# drop a number from the constant while a workstream still claims it and the
+# gap check becomes the unknown check, which is one red test traded for another.
 #
 # A snapshot is only ever true on the day it is taken. Changing the denominator
 # changes the number, it does not change the lab. A combiner is only ever
@@ -163,9 +157,8 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 # The snapshot lives in tests/test_plan_toml.py and is refreshed in the rev
 # that produces the change, with the date moved. Rev 4 got that wrong: it added
 # 22 and 24 and left the constant alone, so the plan was red on the day it was
-# written, by the author's own diff (Konrad). Rev 6 refreshes it to 21 and
-# moves the date to 2027-01-02, which is the first rev to do so and the first
-# rev in which the date field carries any information at all.
+# written, by the author's own diff (Konrad). Rev 7 refreshes it, and the date
+# carries staleness information for the first time.
 #
 # Coverage is bookkeeping. It is not delivery and must not be counted as
 # velocity until #15 says otherwise.
@@ -215,9 +208,9 @@ notes = "Cross-cutting. Rev 2: depends_on inverted from all eight to none, per A
 
 [[pull_request]]
 id = "this"
-title = "plan: rev 6 — retire WS-3's amber with the reason in the status line, six follow-ups in one table, snapshot refreshed to 21"
+title = "plan: rev 7 — follow-ups and D-001 out of the plan, the duplicate B-5 sentence deleted, snapshot corrected to 19 of 19"
 author = "Scott Brennan"
-workstreams = ["WS-0", "WS-2", "WS-3", "WS-5", "WS-6", "WS-7", "WS-8"]
+workstreams = ["WS-0", "WS-2", "WS-3", "WS-5", "WS-6", "WS-8"]
 merged = false
-revision = 6
-revision_note = "WS-3 amber -> green with the retirement reason in the status line, Rory's sentence as written. Follow-up table F-1..F-6, every row owned. D-001 recorded in the plan as the first decision record. Snapshot refreshed to 21 open issues, date moved to 2027-01-02. #26 mapped to WS-2. No goal statements touched and #28 not yet in Shipped."
+revision = 7
+revision_note = "Konrad's four asks on #30, accepted. Follow-up table F-1..F-6 leaves the plan for an issue; D-001 leaves for its own PR; the duplicate B-5 sentence is deleted; the caveat block stops at three rows. Snapshot corrected from 21 to 19 of 19 — #30 and #31 were pull requests, #29 mapped to WS-6 per Ines, #26 stays because WS-2 claims it and the unknown check would go red. One open question to Konrad: is #26 an open issue or a closed pull request."
