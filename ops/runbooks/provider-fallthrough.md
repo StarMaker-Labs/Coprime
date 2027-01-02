@@ -2,6 +2,12 @@
 
 *Owner: Mark Jansen, Planetary Infrastructure* · *Config: `ops/providers.toml`* · *Objectives: `ops/slo.toml`*
 
+> **Deep-links are the contract.** Every `[[alerts]]` entry in
+> `ops/providers.toml` points at a `#heading` in this file, and
+> `tests/test_providers_toml.py` verifies both the path and the heading. A
+> heading below is therefore part of the alert table: rename one and you change
+> what pages read, so make the rename in the same PR as the alert.
+
 The router already falls through. That means a broken provider is a latency
 problem before it is a correctness problem, and a latency problem is easy to
 miss, because the answer still arrives.

@@ -150,9 +150,7 @@ def check_firecrawl_is_off_until_gate_met(cfg):
     gate = table.get("enablement")
     assert gate is not None, "firecrawl has no [enablement] block"
     if table.get("enabled"):
-        assert gate.get("gate_met") is True, (
-            "firecrawl is enabled with no gate recorded"
-        )
+        assert gate.get("gate_met") is True, "firecrawl is enabled with no gate recorded"
 
 
 def check_firecrawl_budget(cfg):
@@ -182,7 +180,8 @@ def check_firecrawl_budget(cfg):
 def check_alert_runbooks_exist(cfg):
     """Every alert names a runbook, and the runbook is on disk. This was
     passing on nothing until [[alerts]]: `cfg["alerts"]` was a string and the
-    loop over it iterated characters."""
+    loop over it iterated characters. A `#fragment` is a heading slug, checked
+    against the file — not concatenated into the path."""
     alerts = cfg.get("alerts")
     assert isinstance(alerts, list), (
         "alerts must be a list of tables ([[alerts]]). A string here means the "
@@ -199,19 +198,21 @@ def check_alert_runbooks_exist(cfg):
             f"alert {name!r} names no runbook: an alert with no runbook is a "
             "page that reads like a question"
         )
-        assert (ROOT / runbook).is_file(), (
-            f"alert {name!r} points at {runbook!r}, which is not in the "
-            "repository"
-        )
+        path, _, anchor = runbook.partition("#")
+        target = ROOT / path
+        assert target.is_file(), f"alert {name!r} points at {runbook!r}, which is not in the repository"
+        if anchor:
+            slugs = {h.lstrip("# ").strip().lower().replace(" ", "-") for h in target.read_text().splitlines() if h.startswith("#")}
+            assert anchor.lower() in slugs, f"alert {name!r} points at heading #{anchor}, which is not in {path}"
 
 
 def check_integrity_block(cfg):
     """B-6 is a boundary crossed at runtime. It has to say how it is read."""
     integrity = cfg.get("integrity")
     assert isinstance(integrity, dict), "[integrity] block is missing"
-    assert integrity.get("digest"), (
-        "[integrity] records no digest: two replicas can load different files "
-        "and nothing will say so"
+    assert integrity.get("algorithm") and integrity.get("metric"), (
+        "[integrity] records no algorithm or metric: two replicas can load "
+        "different files and nothing will say so"
     )
 
 
