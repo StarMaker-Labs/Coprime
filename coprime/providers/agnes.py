@@ -1,14 +1,16 @@
 """Agnes-3.1-Pro — the 1M-context reasoning tier, second in the chain.
 
-Registered in PR #21 with no table in ops/providers.toml (Amanda's #22) and
-supervised since PR #28. 147B MoE, 1M context window, multimodal in, text out.
+https://huggingface.co/Agnes-AI/Agnes-3.1-Pro — ~147B LM params, ~8.3B active per
+token, 512 routed experts with top-10 routing, hybrid linear/sparse attention,
+1M configured context via YaRN, BF16 weights.
 
-Core path: no endpoint, no flag, unreachable host — the router logs
-`router.fallthrough`, keeps walking, and `local` answers. The canonical output is
-the same either way.
+Registered with the omni router in PR #21 with no table in ops/providers.toml
+(Amanda's #22); supervised since #28. Core path: no endpoint, no flag,
+unreachable host — the router logs `router.fallthrough`, keeps walking, and
+`local` answers. The canonical output is the same either way.
 
-Four things this provider is deliberate about, because #22, #5 and Yvan's pass
-over #28 all landed:
+Five things this provider is deliberate about, because #22, #5, Yvan's pass over
+#28 and rev 4 of it all landed:
 
 1. **A declared boundary.** The flag, the runtime allowlist, the supervision
    constants, the modality table and the tag-block range are all named at module
@@ -18,13 +20,16 @@ over #28 all landed:
    one deadline and not a wedged socket. Declared below, asserted against
    `ops/providers.toml` by tests/test_provider_inventory.py.
 3. **Input sanitising.** Hidden Unicode tag blocks (U+E0000–U+E007F) are stripped
-   on the way in and the count is emitted, the same habit Flash has. Pro is
-   downstream of Flash in the chain but not upstream of anything, so an ingested
-   corpus that reached it directly used to be billed at double the tokens for
-   characters nobody can see.
+   on the way in and the count is emitted, the same habit Flash has.
 4. **Strip before you measure.** The budget decision is taken on the clean length,
-   not the raw one, so a payload with 855 invisible code points is not routed down
-   a tier on the strength of characters it is about to lose.
+   not the raw one, so a payload with 855 invisible code points is not routed
+   down a tier on the strength of characters it is about to lose.
+5. **It is registered.** Rev 3 of #28 rewrote this module in one pass and lost the
+   import of `PROVIDERS`, the `@PROVIDERS.register` decorator and the `Provider`
+   base on the way through. `coprime/providers/__init__.py` caught the ImportError
+   into `DEGRADED`, the router kept walking, conformance stayed green, and the
+   module stopped being a provider for two hours. Rev 4 restores all three, and
+   part 1 of the inventory now reads `DEGRADED`, so that failure has a test.
 """
 from __future__ import annotations
 
@@ -35,7 +40,7 @@ import urllib.request
 
 from coprime import telemetry
 from coprime.flags import enabled
-from coprime.registry import PROVIDERS
+from coprime.providers.base import PROVIDERS, Provider
 from coprime.types import Observation
 
 NAME = "agnes-3.1-pro"
@@ -46,25 +51,28 @@ FLAG = "agnes_moe"
 # ship.
 OMNI_MODALITIES = frozenset({"image", "audio", "video", "speech", "text", "embedding"})
 
-# Model facts we route on, not facts we advertise.
-MODEL_ID = "agnes-3.1-pro"
-PARAMETERS_B = 147
-EXPERTS = 64
-ACTIVE_EXPERTS = 8
+# Model facts we route on, not facts we advertise. `docs/omni/agnes.md` quotes
+# them and tests/test_provider_inventory.py pins them: rev 3 renamed this block
+# mid-rewrite and changed 512 routed experts to 64 without noticing it was editing
+# a number the doc page quotes. Pro and Flash deliberately carry *different*
+# facts, so the assertion is that these are Pro's, not that they are equal.
+LM_PARAMS_B = 147.0
+ACTIVE_PARAMS_B = 8.3
+EXPERTS_TOTAL = 512
+EXPERTS_ROUTED = 10
 CONTEXT_BUDGET_TOKENS = 1_000_000
 ROUGH_CHARS_PER_TOKEN = 4
 
 # The closed runtime allowlist. Importable by name, from this table, and nowhere
 # else — that is the whole content of the declaration. Same table as Flash, in the
-# same order, and asserted equal in both directions by
+# same order, and asserted equal as ordered tuples by
 # tests/test_provider_inventory.py::test_the_two_runtime_tables_are_the_same_table.
 #
 # No bare `vllm` entry: vLLM has no module-level `chat`, so importing it here would
 # pull the whole serving stack in at request time and then fall through to the next
 # entry anyway. The guessy `("agnes", "chat")` pair this table used to carry was
 # never a vendor plugin name; it was a placeholder that happened to import. It is
-# gone, and `transformers_plugin` is what the vendor actually ships. When the real
-# Pro entry point is known it goes in this table by that name, in both tiers.
+# gone, and `transformers_plugin` is what the vendor actually ships.
 _RUNTIMES: tuple[tuple[str, str], ...] = (
     ("agnes_runtime", "chat"),
     ("transformers_plugin", "chat"),
@@ -73,8 +81,7 @@ _RUNTIMES: tuple[tuple[str, str], ...] = (
 # Supervision. One attempt, one deadline, one fact — and `ops/providers.toml`
 # carries deadline_ms as the same number, with a test that fails if they drift.
 # The 300 used to live in exactly one place, as a bare literal on the urlopen
-# call, and the table admitted it in a comment saying "for now." It is not a
-# comment any more.
+# call, and the table admitted it in a comment saying "for now."
 REQUEST_TIMEOUT_S = 300
 MAX_ATTEMPTS = 1
 RETRY_BACKOFF_S = 1.0            # unreachable while MAX_ATTEMPTS == 1
@@ -141,13 +148,13 @@ def _token_estimate(text: str) -> int:
 def resolve_modality(observation: Observation) -> str:
     """What we hand the tier. Anything we do not know how to send rides as text,
     and the downgrade is an event rather than a shrug."""
-    modality = getattr(observation, "modality", None) or "text"
-    if modality in OMNI_MODALITIES:
-        return modality
+    declared = getattr(observation, "modality", None)
+    if declared in OMNI_MODALITIES:
+        return declared
     telemetry.event(
-        "provider.agnes.modality_downgraded",
-        declared=modality,
-        sent="text",
+        "provider.agnes.modality_downgrade",
+        **{"from": declared or "unknown"},
+        to="text",
     )
     return "text"
 
@@ -163,18 +170,19 @@ def plan_request(observation: Observation, endpoint: str | None) -> dict:
 
     clean, removed = strip_tag_blocks(observation.value)
     tokens = _token_estimate(clean)
-    policy = "native" if tokens <= CONTEXT_BUDGET_TOKENS else "chunked"
+    over_budget = tokens > CONTEXT_BUDGET_TOKENS
 
     return {
         "provider": NAME,
         "endpoint": endpoint,
-        "model": MODEL_ID,
+        "model": NAME,
         "runtime": _runtime(),
         "modality": resolve_modality(observation),
         "observation": clean,
         "tokens": tokens,
         "tagblocks_removed": removed,
-        "context_policy": policy,
+        "context_policy": "yarn_pass_through" if over_budget else "native",
+        "experts": {"total": EXPERTS_TOTAL, "routed": EXPERTS_ROUTED},
         "deadline_ms": DEADLINE_MS,
         "attempts": MAX_ATTEMPTS,
     }
@@ -238,6 +246,8 @@ def _call_http(request: dict) -> str:
                 "provider.agnes.attempt_failed",
                 provider=NAME,
                 attempt=attempt + 1,
+                max_attempts=MAX_ATTEMPTS,
+                deadline_ms=DEADLINE_MS,
                 error=type(error).__name__,
             )
 
@@ -248,15 +258,14 @@ def _call_local(request: dict) -> str:
     """Weights are on disk. Same closed allowlist, same declaration."""
     declared = _runtime()
     if declared is None:
-        raise AgnesUnavailable(
-            f"{NAME} weights present but no entry in _RUNTIMES imported"
-        )
+        raise AgnesUnavailable(f"{NAME} weights present but no entry in _RUNTIMES imported")
     module_name, entry = declared.split(".", 1)
     handler = getattr(importlib.import_module(module_name), entry)
     return str(handler(request["observation"]))
 
 
-class AgnesProvider:
+@PROVIDERS.register(NAME)
+class AgnesProvider(Provider):
     """The registered provider. `agnes-3.1-pro` in the registry and in the table."""
 
     name = NAME

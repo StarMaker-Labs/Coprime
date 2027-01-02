@@ -9,7 +9,10 @@ statements and only one of them was checked, which is how #16 merged with no
 table and no owner and the machine that should have gone red did not.
 
 Class being closed: a module can exist in `coprime/providers/`, be imported, and
-be routed by nothing that knows about it.
+be routed by nothing that knows about it. Rev 4 adds the third direction, because
+rev 3 of this PR found a fourth: a module can fail to import, be filed in
+`DEGRADED`, and be routed by nothing that knows about *that* — conformance green,
+the provider gone. `test_no_provider_module_is_degraded` is that reader.
 
 **Part 2 — the two Agnes tiers against each other.** Yvan's three items on #28,
 as assertions, because Pro got the Flash treatment in `coprime/providers/agnes.py`
@@ -40,7 +43,7 @@ import importlib
 import pathlib
 import tomllib
 
-from coprime.providers import agnes, agnes_flash
+from coprime.providers import DEGRADED, PROVIDERS, agnes, agnes_flash
 from coprime.providers.agnes import AgnesProvider, AgnesUnavailable
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -151,7 +154,35 @@ def test_every_provider_declares_a_gate_in_flags_toml() -> None:
         )
 
 
+def test_no_provider_module_is_degraded() -> None:
+    """`coprime/providers/__init__.py` catches every import error and files it in
+    DEGRADED, which is why rev 3 of #28 could ship a module that did not import:
+    the router walked on, conformance stayed green, and the only reader of the
+    failure was a dict nobody read. This test is that reader."""
+    assert DEGRADED == {}, f"provider modules failed to import: {DEGRADED}"
+
+
+def test_the_model_facts_are_the_ones_the_doc_page_quotes() -> None:
+    """`docs/omni/agnes.md` quotes 512 experts, top-10 and 8.3B active. Rev 3
+    renamed this block mid-rewrite and turned 512 into 64 without noticing it was
+    editing a number a doc page repeats. Pro's facts are not Flash's, so the
+    assertion is that these are Pro's — and that the provider is registered."""
+    assert agnes.EXPERTS_TOTAL == 512
+    assert agnes.EXPERTS_ROUTED == 10
+    assert agnes.ACTIVE_PARAMS_B == 8.3
+    assert PROVIDERS.resolve(agnes.NAME) is not None
+
+
 # Part 2 — the family: two tiers, one declaration -------------------------------
+
+# The allowlist rule, written down next to the assertion rather than in a comment
+# somebody scrolls past:
+#   1. equal as ordered tuples, not sets — an append changes worst-case latency,
+#      so an append is argued for in a diff;
+#   2. when Pro's real entry point is known it goes into both tables, same PR;
+#   3. if the two genuinely diverge, the assertion is deleted in that PR with a
+#      sentence saying why — not loosened to a set, which is the version where
+#      nobody remembers.
 
 
 def test_the_two_runtime_tables_are_the_same_table() -> None:
