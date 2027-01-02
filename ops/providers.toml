@@ -257,8 +257,8 @@ gauges = [
   "providers_config_digest{sha}",                    # B-6. Alive before the router reads.
 ]
 
-# Fallthrough is silent: a provider at 100% error and a system that is still
-# correct look identical from the outside. So we export it and we alarm on it.
+# Fallthrough is silent: a provider at 100% error and a correct system look identical.
+# Runbooks below carry #heading fragments; the alert check verifies path and heading.
 [[alerts]]
 name = "ProviderFallthroughSpike"
 expr = "rate(provider_fallthrough_total{to=\"local\"}[5m]) / rate(provider_infer_total[5m])"
