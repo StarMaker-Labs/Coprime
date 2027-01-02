@@ -35,6 +35,14 @@ alignment ceremony telling you it is due.
 
 Standard library only. Refresh `OPEN_ISSUES` in the rev that produces the
 change, not here.
+
+Rev 6, one line, restored: `visit(dep, path + [ws_id])`. Rev 5 reset the path
+to `[]` at every edge, so the cycle detector — the one test in this file whose
+output is a *path* — would have printed an empty one. No assertion changed and
+nothing went red, which is the only reason it survived four reviews. Found by
+Rory Matsuda, raised by Konrad Ebel, owned by me. Recorded here because a
+change that crosses an edge with nothing declared about it belongs in the file
+it crossed, not only in a review thread.
 """
 
 import tomllib
@@ -159,7 +167,7 @@ def test_dependencies_exist_and_graph_is_acyclic():
         )
         state[ws_id] = 1
         for dep in edges[ws_id]:
-            visit(dep, [])
+            visit(dep, path + [ws_id])
         state[ws_id] = 2
 
     for ws_id in sorted(ids):
