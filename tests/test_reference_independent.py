@@ -8,10 +8,23 @@ This file does not import that script, coprime.basis, or anything in coprime/. I
 the labels by a different method: two countdown wheels, no modulo, no division, no string
 multiplication. Then it compares, over a horizon much longer than the canonical one.
 
-If the two sources ever disagree, do not edit either one to make this test pass. Neither
-side is the arbiter, and conformance cannot be: it checks the pipeline against the same
-file. Open a B-5 finding, attach the failing output, and leave leetcode/ alone until
-Safety has decided which side is wrong.
+If the two sources disagree (response plan by Amanda Novak, Safety):
+1. Do not edit `leetcode/`, `evals/reference.py`, or this file. Whichever side is edited
+   to make the test pass destroys the only evidence we have.
+2. Preserve the failing output as attached, unedited, including the `diff` list.
+3. Open a B-5 finding. Severity High. State which side moved, and when.
+4. Until Safety has decided, treat the reference output as unattested, and therefore the
+   conformance result and APEX-Q with it. Conformance is not a verdict that day.
+5. Conformance cannot arbitrate. It checks the pipeline against the same file that this
+   test does not import. Agreement with conformance is agreement with the suspect side.
+
+The digest below pins a value derived from the suspect file. It is a change detector,
+not an independent attestation. Only the wheel comparison is independent.
+
+Second reader of wheel_labels, checked against the spec and not against these tests:
+  2027-01-02  Amanda Novak (last edited by Yvan Keller)
+At each review of this file, the wheel is re-checked against the spec, and the person
+checking must not be the person who last edited it. Add a line above when you do.
 
 Run from the repository root: python3 -m unittest tests.test_reference_independent
 """
